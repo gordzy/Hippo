@@ -1,3 +1,16 @@
+diff --git a/buildSrc/src/main/kotlin/OneConfigSetupPlugin.kt b/buildSrc/src/main/kotlin/OneConfigSetupPlugin.kt
+index 314c9be..7ea726c 100644
+--- a/buildSrc/src/main/kotlin/OneConfigSetupPlugin.kt
++++ b/buildSrc/src/main/kotlin/OneConfigSetupPlugin.kt
+@@ -57,7 +57,7 @@ fun scopedMaven(url: String, vararg groups: String) = maven(url) {
+             scopedMaven("https://repo.hypixel.net/repository/Hypixel/", "net.hypixel")
+             scopedMaven("https://maven.deftu.dev/releases", "dev.deftu")
+             scopedMaven("https://maven.notenoughupdates.org/releases/", "org.notenoughupdates")
+-            scopedMaven("https://maven.teamresourceful.com/repository/maven-releases", "com.teamresourceful")
++            scopedMaven("https://maven.teamresourceful.com/repository/maven-public/", "com.teamresourceful")
+             scopedMaven("https://maven.isxander.dev/releases", "dev.isxander")
+             scopedMaven("https://api.modrinth.com/maven", "maven.modrinth") // some yacl versions only exist here and not on the official repo
+             scopedMaven("https://jitpack.io", "com.github")
 diff --git a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
 index 574e57c..2d2c992 100644
 --- a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
