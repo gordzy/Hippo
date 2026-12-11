@@ -1,0 +1,341 @@
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
+index 6e29458..1bccfa6 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
+@@ -114,7 +114,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+         title = "OneClient Startup Screen",
+         description = "Show OneClient's loading screen and first launch card when the game starts. Turn this off to use Minecraft's own loading and accessibility screens.",
+     )
+-    var brandedStartup = true
++    var brandedStartup = false
+ 
+     @JvmStatic
+     @Switch(
+@@ -147,12 +147,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+     var hudFirstAsked = false
+ 
+     @JvmStatic
+-    @Switch(
+-        title = "OneClient Watermark",
+-        description = "Show the OneClient logo in inventories and options screens.",
+-        subcategory = "Watermark",
+-    )
+-    var watermarkEnabled = false
++    @Include
++    var watermarkEnabled = true
+ 
+     @JvmStatic
+     @Switch(
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusMainMenuConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusMainMenuConfig.kt
+index 01b20df..c3e2cbc 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusMainMenuConfig.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusMainMenuConfig.kt
+@@ -43,7 +43,7 @@ object PolyPlusMainMenuConfig : Config(
+         description = "Choose which main menu the game starts on.",
+         options = ["Lobby", "OneClient v1", "Vanilla"],
+     )
+-    var mainMenu: MainMenuChoice = MainMenuChoice.LOBBY
++    var mainMenu: MainMenuChoice = MainMenuChoice.POLYPLUS
+ 
+     @JvmStatic
+     @Switch(
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPauseConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPauseConfig.kt
+index 7c8c820..1bdc92d 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPauseConfig.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPauseConfig.kt
+@@ -39,7 +39,7 @@ object PolyPlusPauseConfig : Config(
+         options = ["Full", "Spotlight", "Compact", "Classic", "Vanilla"],
+         subcategory = "Style",
+     )
+-    var pauseScreenStyle: PauseScreenStyle = PauseScreenStyle.STEP_BACK_FLAT
++    var pauseScreenStyle: PauseScreenStyle = PauseScreenStyle.VANILLA
+ 
+     @JvmStatic
+     @Dropdown(
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusScreensConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusScreensConfig.kt
+index f4a9806..489b0a6 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusScreensConfig.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusScreensConfig.kt
+@@ -24,7 +24,7 @@ object PolyPlusScreensConfig : Config(
+         description = "Uses OneClient's screens for making and editing worlds.",
+         subcategory = "Screens",
+     )
+-    var customWorlds = true
++    var customWorlds = false
+ 
+     @JvmStatic
+     @Switch(
+@@ -32,7 +32,7 @@ object PolyPlusScreensConfig : Config(
+         description = "Uses OneClient's screens while joining and leaving servers and worlds.",
+         subcategory = "Screens",
+     )
+-    var customConnecting = true
++    var customConnecting = false
+ 
+     @JvmStatic
+     //? if > 1.8.9 {
+@@ -44,7 +44,7 @@ object PolyPlusScreensConfig : Config(
+     //?} else {
+     /*@Include
+     *///?}
+-    var customRealms = true
++    var customRealms = false
+ 
+     @JvmStatic
+     //? if = 1.8.9 {
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt
+index 8aa3944..975c52f 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt
+@@ -24,7 +24,7 @@ import net.minecraft.client.gui.screens.Screen
+ import org.polyfrost.oneconfig.api.platform.v1.Platform
+ import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
+ import org.polyfrost.design.ui.ExperimentalDesignUiApi
+-import org.polyfrost.design.ui.components.Icon
++import org.polyfrost.design.ui.components.Text
+ import org.polyfrost.compose.minecraft.hud.HudLayer
+ import org.polyfrost.oneconfig.api.ui.v1.platform.OneConfigComposeOptions
+ import org.polyfrost.design.ui.theme.PolyTheme
+@@ -61,8 +61,6 @@ object ClientWatermark {
+     const val POSITION_LEFT_CENTER = 6
+     const val POSITION_RIGHT_CENTER = 7
+ 
+-    private const val LOGO = "assets/polyplus/mainmenu/logo.svg"
+-    private const val WORDMARK = "assets/polyplus/brand/oneclient.svg"
+ 
+     private const val LOGO_SIZE = 17f
+     private const val GAP = 5f
+@@ -92,7 +90,7 @@ object ClientWatermark {
+ 
+     @JvmStatic
+     fun visibleOn(screen: Screen): Boolean =
+-        PolyPlusConfig.watermarkEnabled && shownOn(screen)
++        shownOn(screen)
+ 
+     //? if > 1.8.9 {
+     private fun shownOn(screen: Screen): Boolean =
+@@ -161,7 +159,7 @@ object ClientWatermark {
+ 
+     private fun bounds(screen: Screen): Bounds {
+         val scale = scaleFactor()
+-        val width = (LOGO_SIZE + GAP + WORDMARK_WIDTH) * scale
++        val width = WORDMARK_WIDTH * scale
+         val height = LOGO_SIZE * scale
+         val position = PolyPlusConfig.watermarkPosition
+         val offsetX = PolyPlusConfig.watermarkOffsetX * scale
+@@ -286,8 +284,13 @@ object ClientWatermark {
+             horizontalArrangement = Arrangement.spacedBy(unit * GAP),
+             verticalAlignment = Alignment.CenterVertically,
+         ) {
+-            Icon(name = LOGO, contentDescription = null, tint = color, modifier = Modifier.size(unit * LOGO_SIZE))
+-            Icon(name = WORDMARK, contentDescription = null, tint = color, modifier = Modifier.size(unit * WORDMARK_WIDTH, unit * WORDMARK_HEIGHT))
++            Text(
++                "HIPPO CLIENT",
++                color = color,
++                maxLines = 1,
++                softWrap = false,
++                style = PolyTheme.current.typography.body.copy(fontSize = with(LocalDensity.current) { (unit * WORDMARK_HEIGHT).toSp() }),
++            )
+         }
+     }
+ 
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
+index e940642..5b5faf1 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
+@@ -16,6 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.text.BasicText
++import androidx.compose.foundation.interaction.collectIsHoveredAsState
++import androidx.compose.foundation.layout.offset
++import androidx.compose.ui.draw.drawBehind
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.Size
++import androidx.compose.ui.graphics.RectangleShape
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.collectAsState
+ import androidx.compose.runtime.getValue
+@@ -331,19 +337,53 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
+ @Composable
+ internal fun Modifier.menuButtonFrost(): Modifier = sceneFrost(ButtonDefaults.shape)
+ 
++/** A button drawn like the vanilla Minecraft one: black edge, bevelled grey face, white edge on hover. */
++@Composable
++internal fun McButton(
++    label: String,
++    onClick: () -> Unit,
++    modifier: Modifier = Modifier,
++    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
++    contentDescription: String = label,
++    leading: @Composable () -> Unit = {},
++    trailing: @Composable () -> Unit = {},
++) {
++    val hovered by interactionSource.collectIsHoveredAsState()
++    Box(
++        modifier
++            .height(44.dp)
++            .drawBehind {
++                val edge = 2.dp.toPx()
++                drawRect(if (hovered) Color.White else Color.Black)
++                val inner = Size(size.width - edge * 2, size.height - edge * 2)
++                drawRect(Color(0xFF6F6F6F), Offset(edge, edge), inner)
++                drawRect(Color(0xFFABABAB), Offset(edge, edge), Size(inner.width, edge))
++                drawRect(Color(0xFF8B8B8B), Offset(edge, edge), Size(edge, inner.height))
++                drawRect(Color(0xFF565656), Offset(edge, size.height - edge * 3), Size(inner.width, edge * 2))
++            }
++            .hoverable(interactionSource)
++            .control(contentDescription, onClick, shape = RectangleShape, indication = false, interactionSource = interactionSource)
++            .padding(horizontal = 12.dp),
++    ) {
++        Box(Modifier.align(Alignment.CenterStart)) { leading() }
++        val style = MenuButtonLabel.copy(fontSize = 18.sp)
++        Box(Modifier.align(Alignment.Center)) {
++            Text(label, modifier = Modifier.offset(x = 2.dp, y = 2.dp), color = Color(0xFF3F3F3F), style = style, maxLines = 1, softWrap = false)
++            Text(label, color = Color.White, style = style, maxLines = 1, softWrap = false)
++        }
++        Box(Modifier.align(Alignment.CenterEnd)) { trailing() }
++    }
++}
++
+ @Composable
+ internal fun PillButton(label: String, icon: String, modifier: Modifier = Modifier, onClick: () -> Unit = {}, badge: String? = null) {
+     Box(modifier) {
+-        TextButton(
++        McButton(
+             label,
+             onClick,
+-            Modifier.fillMaxWidth().menuButtonFrost(),
+-            style = ControlStyle.Secondary,
+-            size = ControlSize.ExtraLarge,
+-            leading = { ThemedIcon(icon, ButtonDefaults.contentColor(ControlStyle.Secondary), 18.dp) },
+-            contentDescription = badge?.let { "$label, $it" },
+-            labelStyle = MenuButtonLabel,
+-            glass = false,
++            Modifier.fillMaxWidth(),
++            contentDescription = badge?.let { "$label, $it" } ?: label,
++            leading = { ThemedIcon(icon, Color.White, 18.dp) },
+         )
+         if (badge != null) {
+             StatusDot(BadgeTone.Accent, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), size = 8.dp)
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
+index e30762d..820b68a 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
+@@ -415,8 +415,12 @@ private fun MainMenu(
+                             .align(previewSide)
+                             .padding(top = sideTop, start = edgeX(50f), end = edgeX(50f)),
+                         screen,
+-                        onAccounts = { accountsOpen = true },
+                     )
++                    if (!PolyPlusMainMenuConfig.hideMainMenuAltManager) {
++                        Box(Modifier.align(Alignment.TopStart).padding(horizontal = edgeX(16f), vertical = edgeY(16f)).width(260.dp)) {
++                            AccountPill(onClick = { accountsOpen = true })
++                        }
++                    }
+                     WindowControls(
+                         Modifier.align(Alignment.TopEnd).padding(horizontal = edgeX(16f), vertical = edgeY(16f)),
+                         actions,
+@@ -463,11 +467,10 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
+ @Composable
+ private fun CenterColumn(modifier: Modifier, actions: MenuActions) {
+     Column(modifier = modifier.width(440.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+-        MainLogo()
+-        Spacer(Modifier.height(16.dp))
+         Box(contentAlignment = Alignment.Center) {
+-            Text("ONECLIENT", modifier = Modifier.offset(y = 3.dp), color = PolyTheme.current.onMediaShadow.copy(alpha = WORDMARK_SHADOW_ALPHA), style = PolyTheme.current.typography.body.copy(fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), textAlign = TextAlign.Center)
+-            Text("ONECLIENT", color = PolyTheme.current.onMedia, style = PolyTheme.current.typography.body.copy(fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), textAlign = TextAlign.Center)
++            val title = PolyTheme.current.typography.body.copy(fontSize = 64.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
++            Text("HIPPO CLIENT", modifier = Modifier.offset(x = 5.dp, y = 5.dp), color = Color(0xFF3F3F3F), style = title, maxLines = 1, softWrap = false)
++            Text("HIPPO CLIENT", color = Color.White, style = title, maxLines = 1, softWrap = false)
+         }
+         Spacer(Modifier.height(48.dp))
+         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+@@ -484,14 +487,6 @@ private fun CenterColumn(modifier: Modifier, actions: MenuActions) {
+     }
+ }
+ 
+-@Composable
+-private fun MainLogo() {
+-    Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+-        Icon(ASSETS + "logo.svg", PolyTheme.current.onMediaShadow.copy(alpha = WORDMARK_SHADOW_ALPHA), Modifier.size(96.dp).offset(y = 3.dp))
+-        Icon(ASSETS + "logo.svg", PolyTheme.current.onMedia, Modifier.size(96.dp))
+-    }
+-}
+-
+ @Composable
+ private fun LeftColumn(
+     modifier: Modifier,
+@@ -570,25 +565,19 @@ private fun serverStatusText(server: ServerData): String {
+ }
+ 
+ @Composable
+-private fun RightColumn(modifier: Modifier, screen: Screen, onAccounts: () -> Unit) {
++private fun RightColumn(modifier: Modifier, screen: Screen) {
+     Column(
+         modifier = modifier.width(300.dp),
+         verticalArrangement = Arrangement.spacedBy(14.dp),
+         horizontalAlignment = Alignment.CenterHorizontally,
+     ) {
+         MenuPlayerPreview(Modifier.fillMaxWidth())
+-        if (!PolyPlusMainMenuConfig.hideMainMenuAltManager) {
+-            AccountPill(onClick = onAccounts)
+-        }
+         if (!PolyPlusMainMenuConfig.hideMainMenuHostWorld && PrivacyConsent.allowsOnlineServices()) {
+             HostWorldButton(screen)
+         }
+         if (!PolyPlusMainMenuConfig.hideMainMenuSocial && PrivacyConsent.allowsOnlineServices()) {
+             SocialPill(screen, Modifier.fillMaxWidth())
+         }
+-        if (!PolyPlusMainMenuConfig.hideMainMenuCosmetics) {
+-            WardrobePill(Modifier.fillMaxWidth())
+-        }
+     }
+ }
+ 
+@@ -716,8 +705,7 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
+             verticalAlignment = Alignment.CenterVertically,
+             horizontalArrangement = Arrangement.spacedBy(8.dp),
+         ) {
+-            Icon(ASSETS + "footer-logo.svg", PolyTheme.current.onMedia, Modifier.size(25.dp))
+-            FooterBrandText(platformLabel(), secondary = PolyTheme.current.onMedia.copy(alpha = FOOTER_MUTED_ALPHA))
++            Text("Hippo Client  " + platformLabel(), color = PolyTheme.current.onMedia, style = PolyTheme.current.typography.label)
+         }
+         CopyrightText(
+             screen,
+@@ -754,21 +742,7 @@ private fun EdgePinnedPill(
+     leading: @Composable () -> Unit,
+     trailing: @Composable () -> Unit,
+ ) {
+-    TextButton(
+-        label,
+-        onClick,
+-        Modifier.fillMaxWidth().menuButtonFrost(),
+-        style = ControlStyle.Secondary,
+-        size = ControlSize.ExtraLarge,
+-        leading = leading,
+-        trailing = trailing,
+-        interactionSource = interactionSource,
+-        contentDescription = contentDescription,
+-        labelStyle = MenuButtonLabel,
+-        glass = false,
+-        contentSpacing = 6.dp,
+-        pinSlots = true,
+-    )
++    McButton(label, onClick, Modifier.fillMaxWidth(), interactionSource, contentDescription ?: label, leading, trailing)
+ }
+ 
+ @Composable
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt
+index 7877697..e44667e 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt
+@@ -249,7 +249,7 @@ internal fun OnboardingFlow(
+         OnboardingFeatures.newModCards(PolyPlusConfig.onboardingModSettingsVersion, modReads.cards)
+     }
+     val sprintStep = needsSettings && OnboardingFeatures.polySprintAvailable
+-    val watermarkStep = remember { !PolyPlusConfig.watermarkAsked }
++    val watermarkStep = false
+     val screensStep = remember { needsSettings || !PolyPlusScreensConfig.onboardingAsked }
+     val hudFirstStep = remember { !PolyPlusConfig.hudFirstAsked && HudFirst.supported }
+     var guides by remember { mutableStateOf(owedGuides) }
