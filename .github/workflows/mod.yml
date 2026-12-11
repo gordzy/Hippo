@@ -7,36 +7,62 @@ on:
 permissions:
   contents: read
 
+env:
+  POLYPLUS_COMMIT: a7fcac98f622f932a815e73651a30d1de4d9844d
+
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+
+      # The jar only changes when the patch does, so most runs reuse the last one
+      - id: jar
+        uses: actions/cache@v4
+        with:
+          path: mod-out
+          key: hippo-mod-${{ env.POLYPLUS_COMMIT }}-${{ hashFiles('mod/hippo.patch') }}
+
+      - if: steps.jar.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: |
             21
             25
-      - uses: gradle/actions/setup-gradle@v4
+      - if: steps.jar.outputs.cache-hit != 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
       - name: Fetch PolyPlus and apply the Hippo changes
+        if: steps.jar.outputs.cache-hit != 'true'
         run: |
           git init -q polyplus
           cd polyplus
-          git fetch -q --depth 1 https://github.com/Polyfrost/PolyPlus a7fcac98f622f932a815e73651a30d1de4d9844d
+          git fetch -q --depth 1 https://github.com/Polyfrost/PolyPlus "$POLYPLUS_COMMIT"
           git checkout -q FETCH_HEAD
           git apply --verbose ../mod/hippo.patch
+
       - name: Build
+        if: steps.jar.outputs.cache-hit != 'true'
         working-directory: polyplus
         run: |
           chmod +x gradlew
-          ./gradlew ":1.21.11-fabric:build" -x test
+          ./gradlew ":1.21.11-fabric:assemble"
+
+      - name: Collect the jar
+        if: steps.jar.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p mod-out
+          shopt -s extglob
+          cp polyplus/versions/1.21.11-fabric/build/libs/!(*-sources|*-dev).jar mod-out/
+          ls -l mod-out
+        shell: bash
+
       - uses: actions/upload-artifact@v4
         with:
           name: HippoClient-mod-1.21.11
-          path: |
-            polyplus/versions/1.21.11-fabric/build/libs/*.jar
-            !polyplus/versions/1.21.11-fabric/build/libs/*-sources.jar
-            !polyplus/versions/1.21.11-fabric/build/libs/*-dev.jar
+          path: mod-out/*.jar
           if-no-files-found: error
