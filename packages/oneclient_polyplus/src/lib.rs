@@ -1,5 +1,4 @@
 pub mod api;
-pub mod colors;
 pub mod instances;
 mod models;
 mod packets;

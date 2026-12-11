@@ -1930,7 +1930,7 @@ async fn disable(
 }
 
 const POLYPLUS: &str = "Iw9mZi4a";
-const POLYPLUS_DISABLE_BODY: &str = "Poly+ powers your cosmetics and playtime tracking. Turning it off disables them in game, and it stays off through future bundle updates until you turn it back on.";
+const POLYPLUS_DISABLE_BODY: &str = "Poly+ powers friends, chat and playtime tracking. Turning it off disables them in game, and it stays off through future bundle updates until you turn it back on.";
 
 async fn disable_warnings(
     state: &Arc<LauncherState>,

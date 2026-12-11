@@ -14,6 +14,7 @@ authors = { workspace = true }
 default = []
 
 [dependencies]
+freya-skia-safe.workspace = true
 oneclient_auth.workspace = true
 oneclient_cli.workspace = true
 oneclient_cluster.workspace = true
@@ -64,8 +65,6 @@ url.workspace = true
 arboard.workspace = true
 image.workspace = true
 
-freya-skia-safe.workspace = true
-plusrenderer.workspace = true
 freya.workspace = true
 freya-core.workspace = true
 freya-winit.workspace = true

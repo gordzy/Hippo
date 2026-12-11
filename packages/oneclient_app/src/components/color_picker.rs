@@ -60,11 +60,6 @@ impl ColorPicker {
             on_close: None,
         }
     }
-
-    pub fn on_close(mut self, on_close: impl Into<EventHandler<Color>>) -> Self {
-        self.on_close = Some(on_close.into());
-        self
-    }
 }
 
 impl Component for ColorPicker {

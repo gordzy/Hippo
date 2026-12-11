@@ -21,7 +21,7 @@ use crate::components::IconType;
 use crate::chat::short_player_id;
 use crate::hooks::{
     Actions, player_name, settled_or_loading, try_default_account, use_chat_allowed,
-    use_current_account, use_dispatch, use_player_profile, wardrobe::plus_message,
+    use_current_account, use_dispatch, use_player_profile, plus_message,
 };
 use crate::i18n::{t, tf};
 
@@ -355,9 +355,9 @@ async fn lobby_account() -> Result<MinecraftAccount, (Option<Uuid>, String)> {
     }
     .filter(MinecraftAccount::is_microsoft)
     .filter(|_| allowed)
-    .ok_or_else(|| (None, t("oneclient.wardrobe.account.signed_out").to_string()))?;
+    .ok_or_else(|| (None, t("oneclient.plus.account.signed_out").to_string()))?;
     if account.needs_sign_in() || account.access_token.is_empty() {
-        return Err((None, t("oneclient.wardrobe.account.needs_sign_in").into()));
+        return Err((None, t("oneclient.plus.account.needs_sign_in").into()));
     }
     Ok(account)
 }

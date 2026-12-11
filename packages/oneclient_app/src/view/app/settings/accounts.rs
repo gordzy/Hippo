@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{section_header, settings_page};
 use crate::Route;
 use crate::components::{
-    Avatar, Button, Icon, IconType, MicrosoftLogin, OverlayPopup, PlayerModel, TextInput,
+    Avatar, Button, Icon, IconType, MicrosoftLogin, OverlayPopup, TextInput,
     use_microsoft_login,
 };
 use crate::hooks::{
@@ -23,8 +23,6 @@ use crate::theme::{colors, rounded, text_size};
 use crate::ui::border_all_color;
 
 /// The shader scales the model off `res.y` alone so height makes the player bigger width only needs to clear the arms
-const MODEL_WIDTH_PX: f32 = 160.;
-const MODEL_HEIGHT_PX: f32 = 264.;
 
 const AVATAR_SIZE_PX: f32 = 36.;
 
@@ -164,7 +162,7 @@ fn hero(
         .padding(Gaps::new_all(16.))
         .corner_radius(rounded(12.))
         .background(colors::page_elevated())
-        .child(model_frame(account.as_ref().map(|account| account.id)))
+        .maybe_child(account.as_ref().map(|account| Avatar::new(account.id.to_string()).size(96.)))
         .child(
             rect()
                 .vertical()
@@ -203,7 +201,7 @@ fn hero(
                         .width(Size::fill())
                         .spacing(8.)
                         .child(
-                            // The two buttons overflow the ~245px beside the model at the 800px minimum so they wrap
+                            // The two buttons overflow the ~245px beside the avatar at the 800px minimum so they wrap
                             rect()
                                 .horizontal()
                                 .width(Size::fill())
@@ -242,42 +240,6 @@ fn hero(
                         }),
                 ),
         )
-        .into_element()
-}
-
-fn model_frame(id: Option<Uuid>) -> impl IntoElement {
-    rect()
-        .vertical()
-        .cross_align(Alignment::Center)
-        .spacing(6.)
-        .child(
-            rect()
-                .width(Size::px(MODEL_WIDTH_PX))
-                .height(Size::px(MODEL_HEIGHT_PX))
-                .center()
-                .overflow(Overflow::Clip)
-                .corner_radius(rounded(12.))
-                .background(colors::component_bg())
-                .border(border_all_color(1., colors::component_border()))
-                .child(match id {
-                    Some(id) => PlayerModel::new(id)
-                        .yaw(-0.5)
-                        .width(Size::fill())
-                        .height(Size::fill())
-                        .into_element(),
-                    None => Icon::new(IconType::Users01)
-                        .size(28.)
-                        .color(colors::fg_secondary())
-                        .into_element(),
-                }),
-        )
-        .maybe_child(id.map(|_| {
-            label()
-                .text(t("oneclient.settings.accounts.drag_to_rotate"))
-                .font_size(text_size(10.))
-                .color(colors::fg_secondary())
-                .into_element()
-        }))
         .into_element()
 }
 
@@ -388,7 +350,7 @@ fn field_label(text: &str) -> impl IntoElement {
         .into_element()
 }
 
-/// Sits in whatever is left of the hero beside the model so the text must wrap
+/// Sits in whatever is left of the hero beside the avatar so the text must wrap
 fn hint_line(icon: IconType, text: String, color: Color) -> impl IntoElement {
     rect()
         .horizontal()

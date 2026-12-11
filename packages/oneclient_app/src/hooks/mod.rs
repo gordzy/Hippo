@@ -57,7 +57,8 @@ pub use queries::ALL_VERSIONS;
 pub use queries::PackageUpdatesQuery;
 pub(crate) use queries::{take_bundles, turn_on_bundles};
 pub(crate) use queries::use_folder_watch;
-pub use queries::wardrobe;
+mod plus_message;
+pub use plus_message::plus_message;
 pub use queries::{
     AddOfflineAccountKeys, AvailableBundlesQuery, BROWSE_PAGE_SIZE, BeginMicrosoftLoginMutation,
     CachedImageQuery, CancelMicrosoftLoginKeys, CancelMicrosoftLoginMutation, ClusterAction,

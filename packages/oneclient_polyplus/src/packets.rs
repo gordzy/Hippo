@@ -115,9 +115,9 @@ mod tests {
     }
 
     #[test]
-    fn cosmetic_packets_do_not_break_the_stream() {
+    fn unknown_packets_do_not_break_the_stream() {
         let packet: ClientboundPacket = serde_json::from_str(
-            r#"{"type":"PlayerEmoteStarted","player":"00000000-0000-0000-0000-000000000000","emote_id":3}"#,
+            r#"{"type":"SomethingNew","player":"00000000-0000-0000-0000-000000000000"}"#,
         )
         .expect("unknown packets should fall back rather than fail");
 
@@ -128,7 +128,7 @@ mod tests {
     fn a_subscription_snapshot_lists_the_live_players() {
         let player = Uuid::from_u128(5);
         let packet: ClientboundPacket = serde_json::from_str(&format!(
-            r#"{{"type":"SubscriptionSnapshot","equipped":{{}},"active_emotes":{{}},"particle_colors":{{}},"users":["{player}"],"rejected":[],"request_id":null}}"#
+            r#"{{"type":"SubscriptionSnapshot","users":["{player}"],"rejected":[],"request_id":null}}"#
         ))
         .expect("packet should parse");
 

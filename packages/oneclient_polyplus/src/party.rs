@@ -326,7 +326,7 @@ mod tests {
 
     #[test]
     fn ignores_unrelated_packets_and_tolerates_new_variants() {
-        assert!(serde_json::from_str::<PartyPacket>(r#"{"type":"StopEmote"}"#).is_err());
+        assert!(serde_json::from_str::<PartyPacket>(r#"{"type":"SomethingElse"}"#).is_err());
         let left: PartyPacket = serde_json::from_str(
             r#"{"type":"PartyLeft","party_id":"0192f0d0-0000-7000-8000-000000000001","reason":"something_new"}"#,
         )
