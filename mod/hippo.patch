@@ -807,6 +807,62 @@ index f4a9806..489b0a6 100644
  
      @JvmStatic
      //? if = 1.8.9 {
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/features/HippoHudDefaults.kt b/src/main/kotlin/org/polyfrost/polyplus/client/features/HippoHudDefaults.kt
+new file mode 100644
+index 0000000..cbec80c
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/features/HippoHudDefaults.kt
+@@ -0,0 +1,50 @@
++package org.polyfrost.polyplus.client.features
++
++import org.apache.logging.log4j.LogManager
++import org.polyfrost.oneconfig.api.config.v1.ConfigManager
++import org.polyfrost.oneconfig.api.hud.v1.Hud
++import org.polyfrost.oneconfig.api.hud.v1.HudManager
++import org.polyfrost.polyplus.client.PolyPlusConfig
++
++/**
++ * Hippo's starting look for HUDs: readable dark text shadow and square backgrounds, rather than
++ * OneConfig's shadowless text in a rounded box.
++ *
++ * Each HUD is styled once, the first time it is seen, and remembered by id afterwards, so anything
++ * changed in the HUD's own settings afterwards is left alone.
++ */
++object HippoHudDefaults {
++    private val logger = LogManager.getLogger("HippoHudDefaults")
++
++    /** Vanilla's shadow is a quarter of the text colour; this is the darker one Lunar draws. */
++    private const val SHADOW_COLOR = 0xCC000000.toInt()
++
++    fun initialize() {
++        apply()
++        HudManager.addRegistrationListener(Runnable { apply() })
++    }
++
++    private fun apply() {
++        val styled = PolyPlusConfig.hippoStyledHuds.split(',').filterTo(mutableSetOf(), String::isNotEmpty)
++        val before = styled.size
++
++        for (hud in HudManager.providers() + HudManager.instances()) {
++            val id = hud.configId ?: continue
++            if (!styled.add(id)) continue
++            style(hud)
++        }
++
++        if (styled.size == before) return
++        PolyPlusConfig.hippoStyledHuds = styled.joinToString(",")
++        runCatching { ConfigManager.active().saveAll() }
++            .onFailure { logger.warn("could not save the Hippo HUD defaults", it) }
++    }
++
++    private fun style(hud: Hud) {
++        runCatching {
++            hud.showShadow = true
++            hud.shadowColor = SHADOW_COLOR
++            hud.bgRadius = 0f
++        }.onFailure { logger.warn("could not style HUD ${hud.configId}", it) }
++    }
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt
 index 8aa3944..975c52f 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt
