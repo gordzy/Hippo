@@ -114,6 +114,7 @@ icons = [
   "icons/icon.ico",
 ]
 resources = [
+  "resources/hippo-mod.jar",
   # >>> CRT_RESOURCES >>>
   # <<< CRT_RESOURCES <<<
 ]

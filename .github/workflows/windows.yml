@@ -18,12 +18,12 @@ jobs:
         with:
           name: HippoClient-mod-1.21.11
           path: hippo-mod
-      - name: Embed the Hippo in-game mod
+      - name: Ship the Hippo in-game mod with the app
         shell: bash
         run: |
           jars=(hippo-mod/*.jar)
           [ "${#jars[@]}" -eq 1 ] || { echo "expected one mod jar, found: ${jars[*]}"; exit 1; }
-          echo "HIPPO_MOD_JAR=$GITHUB_WORKSPACE/${jars[0]}" >> "$GITHUB_ENV"
+          cp "${jars[0]}" packages/oneclient_app/resources/hippo-mod.jar
       - run: cargo build --release -p oneclient_app
       - run: cargo install cargo-packager --locked --version 0.11.8
       - run: cargo packager --release -p oneclient_app --formats nsis
