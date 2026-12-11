@@ -161,19 +161,34 @@ fn import_body(
     import_dedicated: State<bool>,
 ) -> Element {
     if is_vanilla {
-        let folder = detection
-            .instances
-            .first()
-            .map(|instance| instance.folder_name.clone())
-            .unwrap_or_default();
+        let choices = detection.instances.iter().map(|instance| {
+            let folder = instance.folder_name.clone();
+            let (title, description) = if folder == "Lunar Client" {
+                (
+                    t("oneclient.onboarding.migration.lunar.copy.title"),
+                    t("oneclient.onboarding.migration.lunar.copy.description"),
+                )
+            } else {
+                (
+                    t("oneclient.onboarding.migration.vanilla.copy.title"),
+                    t("oneclient.onboarding.migration.vanilla.copy.description"),
+                )
+            };
+            import_choice_card(
+                title,
+                description,
+                None,
+                chosen_folder == Some(folder.as_str()),
+                move |_| import_folder.set(Some(folder.clone())),
+            )
+        });
 
-        return import_choice_card(
-            t("oneclient.onboarding.migration.vanilla.copy.title"),
-            t("oneclient.onboarding.migration.vanilla.copy.description"),
-            None,
-            chosen_folder.is_some(),
-            move |_| import_folder.set(Some(folder.clone())),
-        );
+        return rect()
+            .vertical()
+            .width(Size::fill())
+            .spacing(10.)
+            .children(choices.map(IntoElement::into_element))
+            .into_element();
     }
 
     let mut version_cards: Vec<Element> = Vec::new();

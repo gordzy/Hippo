@@ -588,6 +588,11 @@ impl Actions {
         target: oneclient_core::ImportTarget,
     ) {
         let folder_name = folder_name.into();
+        let source_name = if folder_name == "Lunar Client" {
+            folder_name.clone()
+        } else {
+            source.display_name().to_string()
+        };
         spawn_global(async move {
             let Ok(state) = launcher::state() else { return };
             let events = state.services.events.clone();
@@ -605,7 +610,7 @@ impl Actions {
                         .notify(t("oneclient.actions.migration_import.title"))
                         .body(tf(
                             "oneclient.actions.migration_import.body",
-                            &[&source.display_name()],
+                            &[&source_name],
                         ))
                         .send();
                     events.signal(oneclient_events::Signal::ClustersChanged);

@@ -6,25 +6,9 @@ pub const UPDATER_ENDPOINT: &str =
     "https://github.com/Polyfrost/OneLauncher/releases/latest/download/latest.json";
 pub const RELEASES_URL: &str = "https://github.com/Polyfrost/OneLauncher/releases/latest";
 
+/// Off in Hippo Client: the update feed is still upstream's and would replace this build
 pub fn can_self_update() -> bool {
-    if cfg!(debug_assertions) {
-        return false;
-    }
-
-    if std::env::var_os("ONECLIENT_DISABLE_AUTOUPDATE")
-        .is_some_and(|val| val.eq_ignore_ascii_case("1"))
-    {
-        return false;
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        std::env::var_os("APPIMAGE").is_some()
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        true
-    }
+    false
 }
 
 pub fn check_for_update() -> anyhow::Result<Option<Update>> {

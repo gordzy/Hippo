@@ -7,6 +7,18 @@ use oneclient_common::paths;
 use super::{ImportTarget, MigrationDetection, MigrationSource, SourceInstance};
 
 const ROOT_INSTANCE_NAME: &str = ".minecraft";
+pub const LUNAR_INSTANCE_NAME: &str = "Lunar Client";
+
+/// Lunar's folder also holds account tokens, so only these are ever copied out of it
+const LUNAR_FILES: &[&str] = &[
+    "options.txt",
+    "optionsof.txt",
+    "optionsshaders.txt",
+    "servers.dat",
+];
+const LUNAR_DIRS: &[&str] = &["config", "saves"];
+const LUNAR_SKIP_SEARCH: &[&str] = &["assets", "cache", "jre", "libraries", "logs", "textures"];
+const LUNAR_SEARCH_DEPTH: usize = 6;
 
 const IMPORT_EXCLUDE_TOP: &[&str] = &[
     "mods",
@@ -71,31 +83,98 @@ pub fn old_root() -> Option<PathBuf> {
     exists.then_some(root)
 }
 
+/// Lunar's layout differs between versions, so the game folder is wherever the
+/// most recently written `options.txt` sits
+fn newest_options_dir(root: &Path) -> Option<PathBuf> {
+    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+    let mut stack = vec![(root.to_path_buf(), 0)];
+
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name();
+            if file_type.is_dir() {
+                let skip = LUNAR_SKIP_SEARCH.iter().any(|s| name == *s);
+                if depth < LUNAR_SEARCH_DEPTH && !skip {
+                    stack.push((entry.path(), depth + 1));
+                }
+            } else if name == "options.txt"
+                && let Ok(modified) = entry.metadata().and_then(|m| m.modified())
+                && newest.as_ref().is_none_or(|(time, _)| modified > *time)
+            {
+                newest = Some((modified, dir.clone()));
+            }
+        }
+    }
+
+    newest.map(|(_, dir)| dir)
+}
+
+fn lunar_game_dir() -> Option<PathBuf> {
+    let root = match std::env::var("LUNAR_CLIENT_DIR") {
+        Ok(dir) => PathBuf::from(dir),
+        Err(_) => directories::BaseDirs::new()?.home_dir().join(".lunarclient"),
+    };
+    newest_options_dir(&root)
+}
+
+async fn copy_lunar(src: &Path, dest: &Path) -> LauncherResult<()> {
+    for file in LUNAR_FILES {
+        let from = src.join(file);
+        if from.is_file() {
+            polyio::write(dest.join(file), polyio::read(&from).await?).await?;
+        }
+    }
+    for dir in LUNAR_DIRS {
+        let from = src.join(dir);
+        if from.is_dir() {
+            polyio::copy_dir(&from, &dest.join(dir), &[]).await?;
+        }
+    }
+    Ok(())
+}
+
 #[tracing::instrument]
 pub async fn detect() -> LauncherResult<Option<MigrationDetection>> {
-    let Some(root) = old_root() else {
+    let mut found: Vec<(&str, PathBuf)> = Vec::new();
+
+    if let Some(root) = old_root()
+        && polyio::dir_has_content(&root).await
+    {
+        found.push((ROOT_INSTANCE_NAME, root));
+    }
+    if let Some(dir) = lunar_game_dir() {
+        found.push((LUNAR_INSTANCE_NAME, dir));
+    }
+
+    let Some((_, root)) = found.first().cloned() else {
         return Ok(None);
     };
 
-    if !polyio::dir_has_content(&root).await {
-        tracing::debug!(root = %root.display(), "vanilla migration: empty install, skipping");
-        return Ok(None);
-    }
+    tracing::info!(root = %root.display(), count = found.len(), "vanilla migration: detected install");
 
-    tracing::info!(root = %root.display(), "vanilla migration: detected install");
-
-    Ok(Some(MigrationDetection {
-        source: MigrationSource::Vanilla,
-        instances: vec![SourceInstance {
-            instance_id: 0,
-            folder_name: ROOT_INSTANCE_NAME.to_string(),
+    let instances = (0..)
+        .zip(&found)
+        .map(|(instance_id, (name, _))| SourceInstance {
+            instance_id,
+            folder_name: (*name).to_string(),
             mc_version: String::new(),
             target_mc_version: None,
             mc_loader: GameLoader::Vanilla,
             target_mc_loader: None,
             categories: Vec::new(),
             has_game_dir: true,
-        }],
+        })
+        .collect();
+
+    Ok(Some(MigrationDetection {
+        source: MigrationSource::Vanilla,
+        instances,
         root,
     }))
 }
@@ -103,9 +182,16 @@ pub async fn detect() -> LauncherResult<Option<MigrationDetection>> {
 #[tracing::instrument(skip(state, target))]
 pub async fn import_game_dir(
     state: &std::sync::Arc<crate::LauncherState>,
+    folder_name: &str,
     target: ImportTarget,
 ) -> LauncherResult<()> {
-    let Some(src) = old_root() else {
+    let lunar = folder_name == LUNAR_INSTANCE_NAME;
+    let src = if lunar {
+        lunar_game_dir()
+    } else {
+        old_root()
+    };
+    let Some(src) = src else {
         return Ok(());
     };
 
@@ -121,7 +207,11 @@ pub async fn import_game_dir(
     };
 
     polyio::create_dir_all(&dest).await?;
-    polyio::copy_dir(&src, &dest, IMPORT_EXCLUDE_TOP).await?;
+    if lunar {
+        copy_lunar(&src, &dest).await?;
+    } else {
+        polyio::copy_dir(&src, &dest, IMPORT_EXCLUDE_TOP).await?;
+    }
 
     Ok(())
 }
@@ -198,6 +288,34 @@ mod tests {
 
         let shaders = list_archives(root, ContentType::Shader).await.unwrap();
         assert_eq!(shaders, vec![root.join("shaderpacks/BSL_v8.2.09.zip")]);
+    }
+
+    #[tokio::test]
+    async fn lunar_import_never_copies_account_files() {
+        let src = polyio::tempdir().await.expect("src dir");
+        let dst = polyio::tempdir().await.expect("dst dir");
+        let (src, dst) = (src.dir_path(), dst.dir_path());
+
+        for file in [
+            "settings/accounts.json",
+            "profiles/1.21/options.txt",
+            "profiles/1.21/config/sodium.json",
+            "profiles/1.21/accounts.json",
+            "profiles/1.21/mods/mine.jar",
+        ] {
+            let path = src.join(file);
+            polyio::create_dir_all(path.parent().unwrap()).await.unwrap();
+            polyio::write(path, b"x".to_vec()).await.unwrap();
+        }
+
+        let game = newest_options_dir(src).expect("game dir");
+        assert_eq!(game, src.join("profiles/1.21"));
+        copy_lunar(&game, dst).await.unwrap();
+
+        assert!(dst.join("options.txt").exists());
+        assert!(dst.join("config/sodium.json").exists());
+        assert!(!dst.join("accounts.json").exists());
+        assert!(!dst.join("mods").exists());
     }
 
     #[tokio::test]

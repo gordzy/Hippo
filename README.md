@@ -1,3 +1,5 @@
+> **Hippo Client** is a modified version of [OneLauncher](https://github.com/Polyfrost/OneLauncher) by Polyfrost and contributors, changed December 2026 and licensed under GPL-3.0.
+
 <div align="center">
 
 <img src=".github/media/RepoBanner.png" alt="Repository Banner" />

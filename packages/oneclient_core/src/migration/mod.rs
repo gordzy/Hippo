@@ -112,7 +112,7 @@ pub async fn import_game_dir(
         MigrationSource::OneClientV1 => {
             oneclient_v1::import_game_dir(state, folder_name, target).await
         }
-        MigrationSource::Vanilla => vanilla::import_game_dir(state, target).await,
+        MigrationSource::Vanilla => vanilla::import_game_dir(state, folder_name, target).await,
     }
 }
 
