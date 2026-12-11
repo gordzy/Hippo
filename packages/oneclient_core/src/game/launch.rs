@@ -619,7 +619,14 @@ async fn start(
         &mods_dir,
     ) {
         tracing::debug!(cluster_id, mods_dir = %mods_dir.display(), "redirecting fabric mods folder");
-        jvm_args.push(arg);
+        let hippo_jar = crate::game::hippo::jar_path(&cluster.dir()?);
+        if hippo_jar.is_file() {
+            // Fabric takes a list of paths, separated like a classpath
+            let separator = if cfg!(windows) { ';' } else { ':' };
+            jvm_args.push(format!("{arg}{separator}{}", hippo_jar.display()));
+        } else {
+            jvm_args.push(arg);
+        }
     }
 
     jvm_args.push("-Doneclient.discordDetect=net.minecraft.client.main.Main".to_owned());

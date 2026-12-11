@@ -281,7 +281,7 @@ mod tests {
         });
         let second = async {
             waiting_for_first.await.unwrap();
-            settings.write().theme = "system:minecraft-dark".into();
+            settings.write().theme = "system:hippo".into();
             let mut latest = std::pin::pin!(with_current_settings(&settings, async |snapshot| {
                 saved.lock().unwrap().push(snapshot.theme.clone());
             }));
@@ -295,7 +295,7 @@ mod tests {
             latest.await;
         };
         tokio::join!(first, second);
-        assert_eq!(*saved.lock().unwrap(), ["minecraft-dark", "system:minecraft-dark"]);
+        assert_eq!(*saved.lock().unwrap(), ["hippo", "system:hippo"]);
     }
 
     fn salvage(raw: &str) -> LauncherSettings {
@@ -313,7 +313,7 @@ mod tests {
             "the location has to survive whatever else is wrong with the file"
         );
         assert!(settings.log_debug);
-        assert_eq!(settings.theme, "minecraft-dark");
+        assert_eq!(settings.theme, "hippo");
         assert_eq!(settings.max_concurrent_requests, 25);
     }
 

@@ -229,7 +229,7 @@ pub async fn materialize_content(
     } else {
         &[ContentType::Mod]
     };
-    let (mods, mut rest): (Vec<Desired>, Vec<Desired>) = desired_linked(
+    let (mut mods, mut rest): (Vec<Desired>, Vec<Desired>) = desired_linked(
         services,
         cluster,
         &mut unrestored,
@@ -242,6 +242,19 @@ pub async fn materialize_content(
     .await?
     .into_iter()
     .partition(|desired| mods_in_cluster && desired.content_type == ContentType::Mod);
+
+    crate::game::hippo::remove(&cluster_dir).await;
+    let is_fabric = cluster.mc_loader == oneclient_common::GameLoader::Fabric;
+    if mods_in_cluster
+        && crate::game::hippo::replaces(is_fabric, &cluster.mc_version)
+        && mods.iter().any(|mod_| crate::game::hippo::is_upstream(&mod_.file_name))
+    {
+        // If ours can't be written the upstream jar stays, so the game still has a menu
+        match crate::game::hippo::install(&cluster_dir).await {
+            Ok(()) => mods.retain(|mod_| !crate::game::hippo::is_upstream(&mod_.file_name)),
+            Err(err) => tracing::warn!(%err, "failed to install the Hippo in-game mod"),
+        }
+    }
 
     // read across every cluster rather than this one so a pack installed anywhere is present here too
     let mut packs = if own_packs {

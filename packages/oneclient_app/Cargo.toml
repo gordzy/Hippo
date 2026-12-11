@@ -99,10 +99,10 @@ winresource = "=0.1.31"
 product-name = "Hippo Client"
 identifier = "com.gordzy.HippoClient"
 category = "Game"
-publisher = "Polyfrost Inc."
-copyright = "© 2026 Polyfrost Inc."
-homepage = "https://polyfrost.org/projects/oneclient"
-long-description = "Next-generation open source Minecraft launcher"
+publisher = "gordzy"
+copyright = "© 2026 gordzy. Based on OneLauncher by Polyfrost, GPL-3.0."
+homepage = "https://github.com/gordzy/Hippo"
+long-description = "Hippo Client, a Minecraft launcher built on Polyfrost's OneLauncher"
 formats = ["nsis", "app", "dmg", "deb", "appimage"]
 binaries = [{ path = "oneclient_app", main = true }]
 icons = [

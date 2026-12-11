@@ -22,7 +22,7 @@ const PIXEL_BOOST_MAX: f32 = 2.5;
 const PIXEL_BOOST_END: f32 = 17.;
 const PIXEL_BOOST_RANGE: f32 = 8.;
 
-const BUILTIN_THEMES: [&str; 4] = ["dark", "light", "minecraft-dark", "minecraft-light"];
+const BUILTIN_THEMES: [&str; 5] = ["hippo", "dark", "light", "minecraft-dark", "minecraft-light"];
 
 thread_local! {
     static THEMES: RefCell<Vec<Rc<Theme>>> =

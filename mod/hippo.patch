@@ -140,7 +140,7 @@ index 8aa3944..975c52f 100644
      }
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
-index e940642..5b5faf1 100644
+index e940642..3422001 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 @@ -16,6 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
@@ -179,10 +179,10 @@ index e940642..5b5faf1 100644
 +                val edge = 2.dp.toPx()
 +                drawRect(if (hovered) Color.White else Color.Black)
 +                val inner = Size(size.width - edge * 2, size.height - edge * 2)
-+                drawRect(Color(0xFF6F6F6F), Offset(edge, edge), inner)
-+                drawRect(Color(0xFFABABAB), Offset(edge, edge), Size(inner.width, edge))
-+                drawRect(Color(0xFF8B8B8B), Offset(edge, edge), Size(edge, inner.height))
-+                drawRect(Color(0xFF565656), Offset(edge, size.height - edge * 3), Size(inner.width, edge * 2))
++                drawRect(Color(0xFF6B5260), Offset(edge, edge), inner)
++                drawRect(Color(0xFF927285), Offset(edge, edge), Size(inner.width, edge))
++                drawRect(Color(0xFF7C5F70), Offset(edge, edge), Size(edge, inner.height))
++                drawRect(Color(0xFF402A37), Offset(edge, size.height - edge * 3), Size(inner.width, edge * 2))
 +            }
 +            .hoverable(interactionSource)
 +            .control(contentDescription, onClick, shape = RectangleShape, indication = false, interactionSource = interactionSource)
@@ -219,7 +219,7 @@ index e940642..5b5faf1 100644
          if (badge != null) {
              StatusDot(BadgeTone.Accent, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), size = 8.dp)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..820b68a 100644
+index e30762d..d461d0e 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -415,8 +415,12 @@ private fun MainMenu(
@@ -246,8 +246,8 @@ index e30762d..820b68a 100644
 -            Text("ONECLIENT", modifier = Modifier.offset(y = 3.dp), color = PolyTheme.current.onMediaShadow.copy(alpha = WORDMARK_SHADOW_ALPHA), style = PolyTheme.current.typography.body.copy(fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), textAlign = TextAlign.Center)
 -            Text("ONECLIENT", color = PolyTheme.current.onMedia, style = PolyTheme.current.typography.body.copy(fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), textAlign = TextAlign.Center)
 +            val title = PolyTheme.current.typography.body.copy(fontSize = 64.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-+            Text("HIPPO CLIENT", modifier = Modifier.offset(x = 5.dp, y = 5.dp), color = Color(0xFF3F3F3F), style = title, maxLines = 1, softWrap = false)
-+            Text("HIPPO CLIENT", color = Color.White, style = title, maxLines = 1, softWrap = false)
++            Text("HIPPO CLIENT", modifier = Modifier.offset(x = 5.dp, y = 5.dp), color = Color(0xFF402A37), style = title, maxLines = 1, softWrap = false)
++            Text("HIPPO CLIENT", color = Color(0xFFE9CFDE), style = title, maxLines = 1, softWrap = false)
          }
          Spacer(Modifier.height(48.dp))
          Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {

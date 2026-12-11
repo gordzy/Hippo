@@ -4,13 +4,26 @@ on:
 permissions:
   contents: read
 jobs:
+  mod:
+    uses: ./.github/workflows/mod.yml
   build:
+    needs: mod
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: HippoClient-mod-1.21.11
+          path: hippo-mod
+      - name: Embed the Hippo in-game mod
+        shell: bash
+        run: |
+          jars=(hippo-mod/*.jar)
+          [ "${#jars[@]}" -eq 1 ] || { echo "expected one mod jar, found: ${jars[*]}"; exit 1; }
+          echo "HIPPO_MOD_JAR=$GITHUB_WORKSPACE/${jars[0]}" >> "$GITHUB_ENV"
       - run: cargo build --release -p oneclient_app
       - run: cargo install cargo-packager --locked --version 0.11.8
       - run: cargo packager --release -p oneclient_app --formats nsis
