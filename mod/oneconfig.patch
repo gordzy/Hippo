@@ -11,6 +11,25 @@ index 314c9be..7ea726c 100644
              scopedMaven("https://maven.isxander.dev/releases", "dev.isxander")
              scopedMaven("https://api.modrinth.com/maven", "maven.modrinth") // some yacl versions only exist here and not on the official repo
              scopedMaven("https://jitpack.io", "com.github")
+diff --git a/gradle/common/1.21.11.versions.toml b/gradle/common/1.21.11.versions.toml
+index 0dc7fcc..1926221 100644
+--- a/gradle/common/1.21.11.versions.toml
++++ b/gradle/common/1.21.11.versions.toml
+@@ -1,11 +1,8 @@
+ [versions]
+ minecraft = "1.21.11"
+ 
+-rconfig = "3.9.1"
+ 
+ [libraries]
+ 
+-rconfig = { module = "com.teamresourceful.resourcefulconfig:resourcefulconfig-common-1.21.9", version.ref = "rconfig"}
+ 
+-[bundles]
+-common-compat = ["rconfig"]
+\ No newline at end of file
++[bundles]
+\ No newline at end of file
 diff --git a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
 index 574e57c..2d2c992 100644
 --- a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
