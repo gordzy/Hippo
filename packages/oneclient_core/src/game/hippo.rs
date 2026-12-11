@@ -7,6 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
+use oneclient_common::paths;
+
 use crate::LauncherResult;
 
 const JAR_NAME: &str = "hippo-mod.jar";
@@ -19,7 +21,9 @@ pub(crate) fn jar_path(cluster_dir: &Path) -> PathBuf {
     cluster_dir.join("hippo").join(JAR_NAME)
 }
 
-/// Where the shipped jar sits: beside the executable, or under its resources folder.
+/// Where the jar sits, in the order it is looked for: a newer one dropped into the data folder,
+/// then the one shipped beside the executable. The data folder comes first so a new in-game mod
+/// can be tried without reinstalling the launcher.
 pub(crate) fn bundled_jar() -> Option<PathBuf> {
     if let Some(from_env) = std::env::var_os("HIPPO_MOD_JAR").map(PathBuf::from)
         && usable(&from_env)
@@ -27,11 +31,15 @@ pub(crate) fn bundled_jar() -> Option<PathBuf> {
         return Some(from_env);
     }
 
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    [dir.join(JAR_NAME), dir.join("resources").join(JAR_NAME)]
-        .into_iter()
-        .find(|path| usable(path))
+    let mut candidates = Vec::new();
+    if let Ok(data) = paths::data_dir() {
+        candidates.push(data.join("mod").join(JAR_NAME));
+    }
+    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+        candidates.push(dir.join(JAR_NAME));
+        candidates.push(dir.join("resources").join(JAR_NAME));
+    }
+    candidates.into_iter().find(|path| usable(path))
 }
 
 fn usable(path: &Path) -> bool {
