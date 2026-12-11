@@ -1,2 +1,1 @@
-* text=auto eol=lf
-Cargo.lock -diff linguist-generated
+mod/*.patch -text
