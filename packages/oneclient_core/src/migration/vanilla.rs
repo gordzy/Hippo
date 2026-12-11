@@ -12,7 +12,10 @@ pub const LUNAR_INSTANCE_NAME: &str = "Lunar Client";
 pub const ONECLIENT_INSTANCE_NAME: &str = "OneClient";
 
 /// Everything in OneClient's game folder comes across except these
-const ONECLIENT_EXCLUDE_TOP: &[&str] = &["mods", "logs", "crash-reports"];
+const ONECLIENT_EXCLUDE_TOP: &[&str] = &["logs", "crash-reports"];
+
+/// Each instance keeps its own folder, and copying one brings its mods and configs with it
+const CLUSTER_EXCLUDE_TOP: &[&str] = &["logs", "crash-reports"];
 
 /// Lunar's folder also holds account tokens, so only these are ever copied out of it
 const LUNAR_FILES: &[&str] = &[
@@ -300,6 +303,10 @@ pub async fn import_game_dir(
             polyio::copy_dir(&src, &dest, ONECLIENT_EXCLUDE_TOP).await?;
         }
         import_oneclient_settings(state, root).await?;
+        if copy_oneclient_clusters(root).await? > 0 {
+            // The copied folders have no rows yet; this reads each one's identity file and adopts it
+            crate::recovery::reconstruct_from_disk(state).await?;
+        }
     } else if lunar {
         copy_lunar(&src, &dest).await?;
     } else {
@@ -307,6 +314,35 @@ pub async fn import_game_dir(
     }
 
     Ok(())
+}
+
+/// Copies OneClient's instance folders, each with its own mods, configs, worlds and packs.
+/// Folders already here are left alone, so importing twice doesn't duplicate or overwrite anything.
+async fn copy_oneclient_clusters(root: &Path) -> LauncherResult<usize> {
+    let src = root.join("clusters");
+    if !src.is_dir() {
+        return Ok(0);
+    }
+    let dest_root = paths::clusters_dir()?;
+    polyio::create_dir_all(&dest_root).await?;
+
+    let mut copied = 0;
+    let mut entries = polyio::read_dir(&src).await?;
+    while let Some(entry) = entries.next_entry().await? {
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        let dest = dest_root.join(&name);
+        if dest.exists() {
+            tracing::debug!(folder = ?name, "instance folder already here, left as it is");
+            continue;
+        }
+        polyio::copy_dir(&entry.path(), &dest, CLUSTER_EXCLUDE_TOP).await?;
+        copied += 1;
+    }
+    tracing::info!(copied, "copied instance folders from OneClient");
+    Ok(copied)
 }
 
 pub async fn pack_files(

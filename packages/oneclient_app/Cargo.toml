@@ -1,6 +1,6 @@
 [package]
 name = "oneclient_app"
-description = "OneClient Freya App"
+description = "Hippo Client app"
 version = { workspace = true }
 license = { workspace = true }
 edition = { workspace = true }
@@ -9,6 +9,10 @@ documentation = { workspace = true }
 readme = { workspace = true }
 homepage = { workspace = true }
 authors = { workspace = true }
+
+[[bin]]
+name = "HippoClient"
+path = "src/main.rs"
 
 [features]
 default = []
@@ -104,7 +108,7 @@ copyright = "© 2026 gordzy. Based on OneLauncher by Polyfrost, GPL-3.0."
 homepage = "https://github.com/gordzy/Hippo"
 long-description = "Hippo Client, a Minecraft launcher built on Polyfrost's OneLauncher"
 formats = ["nsis", "app", "dmg", "deb", "appimage"]
-binaries = [{ path = "oneclient_app", main = true }]
+binaries = [{ path = "HippoClient", main = true }]
 icons = [
   "icons/32x32.png",
   "icons/64x64.png",

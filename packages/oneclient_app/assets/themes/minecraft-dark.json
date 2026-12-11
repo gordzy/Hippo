@@ -1,5 +1,5 @@
 {
-  "name": "Minecraft Dark",
+  "name": "Hippo Dark",
   "radius_scale": 0,
   "font": "Minecraft",
   "mono_font": "Minecraft",
@@ -7,13 +7,13 @@
   "pixel_icons": true,
   "colors": {
     "light": false,
-    "page": "#11171C",
-    "page_elevated": "#171F24",
-    "card": "#1A2229",
-    "component": "#1E262B",
-    "border": "#FFFFFF1A",
-    "text": "#D5DBFF",
-    "text_secondary": "#757883",
-    "accent": "#2B4BFF"
+    "page": "#1B1319",
+    "page_elevated": "#231920",
+    "card": "#2A1E26",
+    "component": "#33242F",
+    "border": "#E9CFDE1F",
+    "text": "#F3E4EC",
+    "text_secondary": "#A98DA0",
+    "accent": "#A87F99"
   }
 }
