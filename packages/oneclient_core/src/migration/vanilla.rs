@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::LauncherResult;
+use crate::settings::LauncherSettings;
 use oneclient_common::domain::{ContentType, GameLoader};
 use oneclient_common::paths;
 
@@ -8,6 +9,10 @@ use super::{ImportTarget, MigrationDetection, MigrationSource, SourceInstance};
 
 const ROOT_INSTANCE_NAME: &str = ".minecraft";
 pub const LUNAR_INSTANCE_NAME: &str = "Lunar Client";
+pub const ONECLIENT_INSTANCE_NAME: &str = "OneClient";
+
+/// Everything in OneClient's game folder comes across except these
+const ONECLIENT_EXCLUDE_TOP: &[&str] = &["mods", "logs", "crash-reports"];
 
 /// Lunar's folder also holds account tokens, so only these are ever copied out of it
 const LUNAR_FILES: &[&str] = &[
@@ -123,6 +128,83 @@ fn lunar_game_dir() -> Option<PathBuf> {
     newest_options_dir(&root)
 }
 
+/// OneClient's own folder, as opposed to the pre-2.0 one `oneclient_v1` reads
+fn oneclient_root() -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("ONECLIENT_DIR") {
+        return Some(PathBuf::from(dir));
+    }
+
+    let legacy = directories::ProjectDirs::from("org", "Polyfrost", "OneClient")
+        .map(|dirs| dirs.data_local_dir().to_path_buf());
+    let standard =
+        directories::BaseDirs::new().map(|dirs| dirs.data_dir().join("Polyfrost").join("OneClient"));
+
+    [legacy, standard]
+        .into_iter()
+        .flatten()
+        .find(|dir| dir.join(paths::SETTINGS_FILE).is_file())
+}
+
+fn read_oneclient_settings(root: &Path) -> Option<LauncherSettings> {
+    let raw = std::fs::read_to_string(root.join(paths::SETTINGS_FILE)).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+/// The game folder moves with `data_dir` when the user has relocated it
+fn oneclient_game_dir(root: &Path) -> PathBuf {
+    read_oneclient_settings(root)
+        .and_then(|settings| settings.data_dir)
+        .unwrap_or_else(|| root.to_path_buf())
+        .join(".minecraft")
+}
+
+/// Takes every preference. What stays is where Hippo keeps its files, what the
+/// user agreed to and what Hippo has already shown them
+fn take_preferences(into: &mut LauncherSettings, from: LauncherSettings) {
+    let mut taken = from;
+    taken.global_game_settings.java_path = None;
+
+    into.log_debug = taken.log_debug;
+    into.discord_enabled = taken.discord_enabled;
+    into.max_concurrent_requests = taken.max_concurrent_requests;
+    into.global_game_settings = taken.global_game_settings;
+    into.allow_parallel_running_clusters = taken.allow_parallel_running_clusters;
+    into.launch_behaviour = taken.launch_behaviour;
+    into.open_game_log_on_launch = taken.open_game_log_on_launch;
+    into.live_log_lines = taken.live_log_lines;
+    into.run_in_background = taken.run_in_background;
+    into.show_tray_icon = taken.show_tray_icon;
+    into.dynamic_background_enabled = taken.dynamic_background_enabled;
+    into.start_maximized = taken.start_maximized;
+    into.window_frame_fix = taken.window_frame_fix;
+    into.animations_enabled = taken.animations_enabled;
+    into.theme = taken.theme;
+    into.accent_color = taken.accent_color;
+    into.language = taken.language;
+    into.view_states = taken.view_states;
+    into.skip_microsoft_java = taken.skip_microsoft_java;
+    into.modrinth_api_key = taken.modrinth_api_key;
+    into.curseforge_api_key = taken.curseforge_api_key;
+    into.custom_api_endpoint = taken.custom_api_endpoint;
+    into.custom_meta_url_base = taken.custom_meta_url_base;
+    into.custom_plus_endpoint = taken.custom_plus_endpoint;
+    into.nightly_bundles = taken.nightly_bundles;
+}
+
+async fn import_oneclient_settings(state: &crate::LauncherState, root: &Path) -> LauncherResult<()> {
+    let themes = root.join("themes");
+    if themes.is_dir() {
+        polyio::copy_dir(&themes, &paths::themes_dir()?, &[]).await?;
+    }
+
+    if let Some(old) = read_oneclient_settings(root) {
+        take_preferences(&mut state.settings.write(), old);
+        crate::settings::store::save_current_settings_and_apply(&state.services, &state.settings)
+            .await?;
+    }
+    Ok(())
+}
+
 async fn copy_lunar(src: &Path, dest: &Path) -> LauncherResult<()> {
     for file in LUNAR_FILES {
         let from = src.join(file);
@@ -143,6 +225,9 @@ async fn copy_lunar(src: &Path, dest: &Path) -> LauncherResult<()> {
 pub async fn detect() -> LauncherResult<Option<MigrationDetection>> {
     let mut found: Vec<(&str, PathBuf)> = Vec::new();
 
+    if let Some(root) = oneclient_root() {
+        found.push((ONECLIENT_INSTANCE_NAME, root));
+    }
     if let Some(root) = old_root()
         && polyio::dir_has_content(&root).await
     {
@@ -186,10 +271,13 @@ pub async fn import_game_dir(
     target: ImportTarget,
 ) -> LauncherResult<()> {
     let lunar = folder_name == LUNAR_INSTANCE_NAME;
-    let src = if lunar {
-        lunar_game_dir()
-    } else {
-        old_root()
+    let oneclient = (folder_name == ONECLIENT_INSTANCE_NAME)
+        .then(oneclient_root)
+        .flatten();
+    let src = match folder_name {
+        ONECLIENT_INSTANCE_NAME => oneclient.as_deref().map(oneclient_game_dir),
+        LUNAR_INSTANCE_NAME => lunar_game_dir(),
+        _ => old_root(),
     };
     let Some(src) = src else {
         return Ok(());
@@ -207,7 +295,12 @@ pub async fn import_game_dir(
     };
 
     polyio::create_dir_all(&dest).await?;
-    if lunar {
+    if let Some(root) = &oneclient {
+        if src.is_dir() {
+            polyio::copy_dir(&src, &dest, ONECLIENT_EXCLUDE_TOP).await?;
+        }
+        import_oneclient_settings(state, root).await?;
+    } else if lunar {
         copy_lunar(&src, &dest).await?;
     } else {
         polyio::copy_dir(&src, &dest, IMPORT_EXCLUDE_TOP).await?;
@@ -288,6 +381,29 @@ mod tests {
 
         let shaders = list_archives(root, ContentType::Shader).await.unwrap();
         assert_eq!(shaders, vec![root.join("shaderpacks/BSL_v8.2.09.zip")]);
+    }
+
+    #[test]
+    fn oneclient_preferences_come_across_but_not_its_folders_or_consent() {
+        let mut theirs = LauncherSettings {
+            theme: "light".into(),
+            animations_enabled: false,
+            data_dir: Some(PathBuf::from("elsewhere")),
+            accepted_tos_version: 9,
+            ..LauncherSettings::default()
+        };
+        theirs.global_game_settings.mem_max = Some(6144);
+        theirs.global_game_settings.java_path = Some("old/java".into());
+
+        let mut ours = LauncherSettings::default();
+        take_preferences(&mut ours, theirs);
+
+        assert_eq!(ours.theme, "light");
+        assert!(!ours.animations_enabled);
+        assert_eq!(ours.global_game_settings.mem_max, Some(6144));
+        assert_eq!(ours.global_game_settings.java_path, None);
+        assert_eq!(ours.data_dir, None);
+        assert_eq!(ours.accepted_tos_version, 0);
     }
 
     #[tokio::test]

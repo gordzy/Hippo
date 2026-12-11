@@ -588,7 +588,7 @@ impl Actions {
         target: oneclient_core::ImportTarget,
     ) {
         let folder_name = folder_name.into();
-        let source_name = if folder_name == "Lunar Client" {
+        let source_name = if matches!(folder_name.as_str(), "Lunar Client" | "OneClient") {
             folder_name.clone()
         } else {
             source.display_name().to_string()

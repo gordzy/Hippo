@@ -163,7 +163,12 @@ fn import_body(
     if is_vanilla {
         let choices = detection.instances.iter().map(|instance| {
             let folder = instance.folder_name.clone();
-            let (title, description) = if folder == "Lunar Client" {
+            let (title, description) = if folder == "OneClient" {
+                (
+                    t("oneclient.onboarding.migration.oneclient.copy.title"),
+                    t("oneclient.onboarding.migration.oneclient.copy.description"),
+                )
+            } else if folder == "Lunar Client" {
                 (
                     t("oneclient.onboarding.migration.lunar.copy.title"),
                     t("oneclient.onboarding.migration.lunar.copy.description"),

@@ -2146,6 +2146,8 @@
   "oneclient.onboarding.migration.lunar.copy.description": "Copies your options (FOV, GUI scale, controls), server list, mod configs and worlds. Mods and account details stay behind.",
   "oneclient.onboarding.migration.lunar.copy.title": "Copy my Lunar Client settings",
   "oneclient.onboarding.migration.no_categories": "No bundle categories",
+  "oneclient.onboarding.migration.oneclient.copy.description": "Copies your launcher settings and themes, game options, mod configs, resource packs, shaders and worlds. Installed mods and sign-ins stay behind.",
+  "oneclient.onboarding.migration.oneclient.copy.title": "Copy my OneClient settings",
   "oneclient.onboarding.migration.skip.description": "Start fresh. Only your bundle selection carries over.",
   "oneclient.onboarding.migration.skip.title": "Don't import files",
   "oneclient.onboarding.migration.skip.vanilla": "Start fresh. Nothing is copied over.",

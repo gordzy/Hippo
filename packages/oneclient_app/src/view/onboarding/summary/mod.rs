@@ -78,7 +78,7 @@ impl Component for OnboardingSummary {
                     } else {
                         t("oneclient.onboarding.migration.target.shared.title")
                     };
-                    let files = if is_vanilla && folder != "Lunar Client" {
+                    let files = if is_vanilla && folder == ".minecraft" {
                         t("oneclient.onboarding.summary.minecraft_folder").to_string()
                     } else {
                         folder
