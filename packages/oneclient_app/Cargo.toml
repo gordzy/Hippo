@@ -119,6 +119,7 @@ icons = [
 ]
 resources = [
   "resources/hippo-mod.jar",
+  "resources/e4mc.jar",
   # >>> CRT_RESOURCES >>>
   # <<< CRT_RESOURCES <<<
 ]

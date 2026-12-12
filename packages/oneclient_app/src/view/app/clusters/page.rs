@@ -81,7 +81,7 @@ impl Filter {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Filter::All => t("oneclient.clusters.page.filter.all"),
-            Filter::Hippo Client => "Hippo Client",
+            Filter::OneClient => "Hippo Client",
             Filter::Custom => t("oneclient.clusters.page.filter.custom"),
             Filter::Modpacks => t("oneclient.clusters.page.filter.modpacks"),
         }

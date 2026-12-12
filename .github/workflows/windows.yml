@@ -33,6 +33,18 @@ jobs:
           jars=(hippo-mod/*.jar)
           [ "${#jars[@]}" -eq 1 ] || { echo "expected one mod jar, found: ${jars[*]}"; exit 1; }
           cp "${jars[0]}" packages/oneclient_app/resources/hippo-mod.jar
+      - name: Ship e4mc
+        shell: bash
+        run: |
+          query='loaders=%5B%22fabric%22%5D&game_versions=%5B%221.21.11%22%5D'
+          curl -fsSL -A "gordzy/Hippo (https://github.com/gordzy/Hippo)" \
+            "https://api.modrinth.com/v2/project/e4mc/version?$query" > e4mc.json
+          [ "$(jq length e4mc.json)" -gt 0 ] || { echo "no e4mc build for Fabric 1.21.11"; exit 1; }
+          echo "e4mc $(jq -r '.[0].version_number' e4mc.json)"
+          jq -r '.[0].dependencies[] | "  depends (\(.dependency_type)): \(.project_id)"' e4mc.json
+          file=$(jq -c '.[0].files | (map(select(.primary))[0] // .[0])' e4mc.json)
+          curl -fsSL -o packages/oneclient_app/resources/e4mc.jar "$(jq -r .url <<< "$file")"
+          echo "$(jq -r .hashes.sha512 <<< "$file")  packages/oneclient_app/resources/e4mc.jar" | sha512sum -c -
       - run: cargo build --release -p oneclient_app
       - name: Reuse the packaging tool between builds
         id: packager
