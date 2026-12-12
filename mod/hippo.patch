@@ -1119,3 +1119,29 @@ index 7877697..e44667e 100644
      val screensStep = remember { needsSettings || !PolyPlusScreensConfig.onboardingAsked }
      val hudFirstStep = remember { !PolyPlusConfig.hudFirstAsked && HudFirst.supported }
      var guides by remember { mutableStateOf(owedGuides) }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosNativeSupport.kt b/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosNativeSupport.kt
+index 77c2287..318577e 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosNativeSupport.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosNativeSupport.kt
+@@ -9,11 +9,9 @@ import javax.management.ObjectName
+ object EosNativeSupport {
+     private val LOGGER = LogManager.getLogger()
+ 
++    // Hippo ships the Windows library only; elsewhere hosting reports itself unsupported
+     private val BUNDLED_PLATFORMS = setOf(
+         "windows-x86_64",
+-        "linux-x86_64",
+-        "macos-x86_64",
+-        "macos-aarch64",
+     )
+ 
+     private val REQUIRED_X86_FEATURES = listOf("ssse3", "sse4.1", "sse4.2", "popcnt")
+@@ -47,7 +45,7 @@ object EosNativeSupport {
+     val unsupportedReason: String? = run {
+         when {
+             platform !in BUNDLED_PLATFORMS ->
+-                "Poly+ multiplayer isn't supported on your processor ($osArch, $osName)."
++                "World hosting in Hippo Client only works on Windows ($osName, $osArch)."
+ 
+             !platform.endsWith("-x86_64") -> null
+ 

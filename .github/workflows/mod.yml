@@ -22,7 +22,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: mod-out
-          key: hippo-mod-${{ env.POLYPLUS_COMMIT }}-${{ hashFiles('mod/hippo.patch') }}
+          key: hippo-mod-${{ env.POLYPLUS_COMMIT }}-${{ hashFiles('mod/hippo.patch', '.github/workflows/mod.yml') }}
 
       - if: steps.jar.outputs.cache-hit != 'true'
         uses: actions/setup-java@v4
@@ -44,6 +44,8 @@ jobs:
           git fetch -q --depth 1 https://github.com/Polyfrost/PolyPlus "$POLYPLUS_COMMIT"
           git checkout -q FETCH_HEAD
           git apply --verbose ../mod/hippo.patch
+          # Windows only: the macOS and Linux networking libraries are 73 MB of the jar
+          rm src/main/resources/natives/libEOSSDK-Mac-Shipping.dylib src/main/resources/natives/libEOSSDK-Linux-Shipping.so
 
       - name: Build
         if: steps.jar.outputs.cache-hit != 'true'
