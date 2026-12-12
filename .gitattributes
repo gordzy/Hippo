@@ -1,1 +1,7 @@
+* text=auto eol=lf
+Cargo.lock -diff linguist-generated
+# Database migrations are checksummed when applied, so their line endings must never change.
+# They are CRLF because that is how the 1.0.0 Windows build checked them out.
+*.sql text eol=crlf
+# The mod patch carries CRLF lines from upstream PolyPlus and must stay byte for byte
 mod/*.patch -text

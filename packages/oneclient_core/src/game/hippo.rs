@@ -93,7 +93,10 @@ fn plan(mod_files: &[String], have_hippo_mod: bool, have_e4mc: bool) -> Plan {
     let install_hippo_mod = have_hippo_mod && !replaced.is_empty();
     Plan {
         install_hippo_mod,
-        install_e4mc: have_e4mc && !mod_files.iter().any(|name| is_e4mc(name)),
+        // e4mc needs Fabric API, and Fabric refuses to start a game with a mod missing its dependency
+        install_e4mc: have_e4mc
+            && mod_files.iter().any(|name| is_fabric_api(name))
+            && !mod_files.iter().any(|name| is_e4mc(name)),
         replaced: if install_hippo_mod { replaced } else { HashSet::new() },
     }
 }
@@ -138,6 +141,11 @@ fn is_upstream(file_name: &str) -> bool {
     name.starts_with("polyplus") && name.ends_with(".jar")
 }
 
+fn is_fabric_api(file_name: &str) -> bool {
+    let name = file_name.to_ascii_lowercase();
+    name.starts_with("fabric-api") && name.ends_with(".jar")
+}
+
 fn is_e4mc(file_name: &str) -> bool {
     let name = file_name.to_ascii_lowercase();
     name.starts_with("e4mc") && name.ends_with(".jar")
@@ -161,7 +169,7 @@ mod tests {
 
     #[test]
     fn the_hippo_mod_replaces_polyplus_when_both_are_there() {
-        let plan = plan(&files(&["polyplus-2.6.2.jar", "sodium.jar"]), true, true);
+        let plan = plan(&files(&["polyplus-2.6.2.jar", "fabric-api-0.140.0.jar"]), true, true);
         assert!(plan.install_hippo_mod);
         assert!(plan.install_e4mc);
         assert_eq!(plan.replaced, HashSet::from(["polyplus-2.6.2.jar".to_owned()]));
@@ -176,8 +184,13 @@ mod tests {
     }
 
     #[test]
+    fn e4mc_is_left_out_without_fabric_api() {
+        assert!(!plan(&files(&["sodium.jar"]), false, true).install_e4mc);
+    }
+
+    #[test]
     fn an_instance_with_its_own_e4mc_keeps_it() {
-        let plan = plan(&files(&["e4mc-fabric-6.1.2.jar"]), false, true);
+        let plan = plan(&files(&["e4mc-fabric-6.1.2.jar", "fabric-api-0.140.0.jar"]), false, true);
         assert!(!plan.install_e4mc);
     }
 

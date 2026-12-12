@@ -6,12 +6,18 @@ pub const UPDATER_ENDPOINT: &str =
     "https://github.com/Polyfrost/OneLauncher/releases/latest/download/latest.json";
 pub const RELEASES_URL: &str = "https://github.com/Polyfrost/OneLauncher/releases/latest";
 
+const HIPPO_HAS_NO_UPDATE_FEED: bool = true;
+
 /// Off in Hippo Client: the update feed is still upstream's and would replace this build
 pub fn can_self_update() -> bool {
     false
 }
 
 pub fn check_for_update() -> anyhow::Result<Option<Update>> {
+    // Hippo has no update feed yet. Upstream's would offer OneClient's own version as an "update"
+    if HIPPO_HAS_NO_UPDATE_FEED {
+        return Ok(None);
+    }
     let current: cargo_packager_updater::semver::Version = env!("CARGO_PKG_VERSION").parse()?;
     let config = Config {
         endpoints: vec![UPDATER_ENDPOINT.parse()?],
