@@ -619,14 +619,15 @@ async fn start(
         &mods_dir,
     ) {
         tracing::debug!(cluster_id, mods_dir = %mods_dir.display(), "redirecting fabric mods folder");
-        let hippo_jar = crate::game::hippo::jar_path(&cluster.dir()?);
-        if hippo_jar.is_file() {
-            // Fabric takes a list of paths, separated like a classpath
-            let separator = if cfg!(windows) { ';' } else { ':' };
-            jvm_args.push(format!("{arg}{separator}{}", hippo_jar.display()));
-        } else {
-            jvm_args.push(arg);
-        }
+        // Fabric takes a list of paths, separated like a classpath
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        let mut paths = vec![arg];
+        paths.extend(
+            crate::game::hippo::installed_jars(&cluster.dir()?)
+                .iter()
+                .map(|jar| jar.display().to_string()),
+        );
+        jvm_args.push(paths.join(separator));
     }
 
     jvm_args.push("-Doneclient.discordDetect=net.minecraft.client.main.Main".to_owned());
@@ -702,7 +703,7 @@ async fn start(
         None => cluster.mc_loader.to_string(),
     };
     let header = format!(
-        "OneClient {} ({})\nOS: {} {}\nGame Version: {}\nGame Loader: {loader}\nJava: {} ({java_name})\nPWD: {}\nCommand: {}\n\n",
+        "Hippo Client {} ({})\nOS: {} {}\nGame Version: {}\nGame Loader: {loader}\nJava: {} ({java_name})\nPWD: {}\nCommand: {}\n\n",
         env!("CARGO_PKG_VERSION"),
         if cfg!(debug_assertions) {
             "debug"

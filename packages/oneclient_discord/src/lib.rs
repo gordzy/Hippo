@@ -10,7 +10,9 @@ const RECONNECT_BACKOFF: Duration = Duration::from_secs(60);
 
 const IDLE_POLL: Duration = Duration::from_secs(3600);
 
-const LARGE_IMAGE: &str = "oneclient";
+const LARGE_IMAGE: &str = "hippo";
+/// Flip once Hippo has its own Discord application id in `DISCORD_CLIENT_ID`
+const HIPPO_HAS_DISCORD_APP: bool = false;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RpcStrings {
@@ -101,10 +103,11 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(enabled: bool) -> Self {
+    fn new(_enabled: bool) -> Self {
         Self {
             client: DiscordIpcClient::new(DISCORD_CLIENT_ID),
-            enabled,
+            // Hippo has no Discord app of its own yet, so presence stays off whatever the setting says
+            enabled: false,
             connected: false,
             ever_connected: false,
             presence: Presence::Idle,
@@ -160,6 +163,7 @@ impl Worker {
     }
 
     fn set_enabled(&mut self, enabled: bool) {
+        let enabled = enabled && HIPPO_HAS_DISCORD_APP;
         if self.enabled == enabled {
             return;
         }
@@ -198,7 +202,7 @@ impl Worker {
             .assets(
                 Assets::new()
                     .large_image(LARGE_IMAGE)
-                    .large_text("OneClient"),
+                    .large_text("Hippo Client"),
             )
             .buttons(vec![Button::new(
                 self.strings.website_button.as_str(),

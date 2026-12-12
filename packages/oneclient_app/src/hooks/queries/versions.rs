@@ -222,7 +222,7 @@ pub struct JavaMajorsQuery;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct JavaMajorsKeys {
     /// Each version with the loader it launches on. A loader's version info can
-    /// ask for a different Java than vanilla does: OneClient's 1.8.9 runs on 25,
+    /// ask for a different Java than vanilla does: Hippo Client's 1.8.9 runs on 25,
     /// where vanilla 1.8.9 says 8
     pub versions: Vec<(String, GameLoader)>,
 }

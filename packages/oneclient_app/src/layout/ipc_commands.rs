@@ -43,7 +43,7 @@ pub fn use_ipc_commands() {
                     Incoming::Run(command, out) => {
                         if oneclient_core::relocate::in_progress() {
                             out.fail(
-                                "OneClient is moving its data folder, try again once it finishes",
+                                "Hippo Client is moving its data folder, try again once it finishes",
                             );
                             continue;
                         }
@@ -67,7 +67,7 @@ pub fn use_ipc_commands() {
                                     .await;
                                 }
                                 Err(_) => {
-                                    out.fail("OneClient is still starting, try again in a moment")
+                                    out.fail("Hippo Client is still starting, try again in a moment")
                                 }
                             }
                         });

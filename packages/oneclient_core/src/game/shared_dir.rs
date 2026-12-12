@@ -243,17 +243,12 @@ pub async fn materialize_content(
     .into_iter()
     .partition(|desired| mods_in_cluster && desired.content_type == ContentType::Mod);
 
-    crate::game::hippo::remove(&cluster_dir).await;
     let is_fabric = cluster.mc_loader == oneclient_common::GameLoader::Fabric;
-    if mods_in_cluster
-        && crate::game::hippo::replaces(is_fabric, &cluster.mc_version)
-        && mods.iter().any(|mod_| crate::game::hippo::is_upstream(&mod_.file_name))
-    {
-        // If ours can't be written the upstream jar stays, so the game still has a menu
-        match crate::game::hippo::install(&cluster_dir).await {
-            Ok(()) => mods.retain(|mod_| !crate::game::hippo::is_upstream(&mod_.file_name)),
-            Err(err) => tracing::warn!(%err, "failed to install the Hippo in-game mod"),
-        }
+    if mods_in_cluster {
+        let mod_files: Vec<String> = mods.iter().map(|mod_| mod_.file_name.clone()).collect();
+        let replaced =
+            crate::game::hippo::prepare(&cluster_dir, is_fabric, &cluster.mc_version, &mod_files).await;
+        mods.retain(|mod_| !replaced.contains(&mod_.file_name));
     }
 
     // read across every cluster rather than this one so a pack installed anywhere is present here too
@@ -1870,7 +1865,7 @@ fn removal_notice(disabled: &[String], shared: bool) -> (&'static str, String) {
         return (
             "Content disabled",
             format!(
-                "{names} is gone from {where_from}, so it has been switched off{scope}. Turn it back on in OneClient to restore it."
+                "{names} is gone from {where_from}, so it has been switched off{scope}. Turn it back on in Hippo Client to restore it."
             ),
         );
     }
@@ -1878,7 +1873,7 @@ fn removal_notice(disabled: &[String], shared: bool) -> (&'static str, String) {
     (
         "Content disabled",
         format!(
-            "{names} are gone from {where_from}, so they have been switched off{scope}. Turn them back on in OneClient to restore them."
+            "{names} are gone from {where_from}, so they have been switched off{scope}. Turn them back on in Hippo Client to restore them."
         ),
     )
 }
@@ -1891,7 +1886,7 @@ fn unrestored_notice(unrestored: &[String]) -> (&'static str, String) {
             "Missing from the game",
             format!(
                 "{names} could not be downloaded again, so the game starts without it. \
-                Reinstall it in OneClient once you are back online."
+                Reinstall it in Hippo Client once you are back online."
             ),
         );
     }
@@ -1900,7 +1895,7 @@ fn unrestored_notice(unrestored: &[String]) -> (&'static str, String) {
         "Missing from the game",
         format!(
             "{names} could not be downloaded again, so the game starts without them. \
-            Reinstall them in OneClient once you are back online."
+            Reinstall them in Hippo Client once you are back online."
         ),
     )
 }
@@ -3672,7 +3667,7 @@ async fn ensure_note(dir: &Path, content_type: ContentType) {
 		and only puts them here while you play. When you close the game, it tidies them away again.\n\
         \n\
         Want to add {noun}? The best way is to do it right inside OneClient. Or you can drop \
-        files in this folder, and OneClient will pick them up the next time you play.\n"
+        files in this folder, and Hippo Client will pick them up the next time you play.\n"
         )
     })
     .await

@@ -668,7 +668,7 @@ pub async fn start_launcher(
     );
 
     oneclient_net::status::start(state.services.requester.clone());
-    crate::translations::start(state.services.requester.clone());
+    // Community translations come from Polyfrost and still say OneClient, so Hippo stays on its own English text
     // The language may have been installed before the launcher state existed
     crate::translations::sync_discord_strings();
     oneclient_polyplus::start(

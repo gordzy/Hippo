@@ -265,14 +265,6 @@ impl Component for QuickSettings {
         let settings = use_settings_snapshot().settings;
         let dispatch = use_dispatch();
 
-        let discord_on = settings.discord_enabled;
-        let toggle_discord = {
-            let dispatch = dispatch.clone();
-            move |_| {
-                dispatch.edit_settings(|s| s.discord_enabled = !s.discord_enabled);
-            }
-        };
-
         let system_dark =
             *Platform::get().current_window().preferred_theme.read() == PreferredTheme::Dark;
         let active = system_aware(&settings.theme, system_dark);
@@ -298,14 +290,6 @@ impl Component for QuickSettings {
                         dispatch.edit_settings(|s| s.theme = id);
                     }
                 }),
-            )
-            .child(
-                QuickTile::new(
-                    IconType::Discord,
-                    t("oneclient.components.control_center.discord_rpc"),
-                    discord_on,
-                )
-                .on_press(toggle_discord),
             )
     }
 }

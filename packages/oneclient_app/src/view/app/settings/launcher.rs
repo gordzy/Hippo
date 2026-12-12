@@ -107,22 +107,6 @@ impl Component for SettingsLauncher {
                 "oneclient.settings.launcher.section.general",
             )))
             .child(settings_row(
-                IconType::Link03,
-                t("oneclient.settings.launcher.discord_rpc.title"),
-                t("oneclient.settings.launcher.discord_rpc.description"),
-                resettable(toggle(discord_rpc), discord_rpc, defaults.discord_enabled),
-            ))
-            .child(settings_row(
-                IconType::AlertTriangle,
-                t("oneclient.settings.launcher.crash_reporting.title"),
-                t("oneclient.settings.launcher.crash_reporting.description"),
-                resettable(
-                    toggle(crash_reporting),
-                    crash_reporting,
-                    defaults.crash_reporting,
-                ),
-            ))
-            .child(settings_row(
                 IconType::Maximize01,
                 t("oneclient.settings.launcher.start_maximized.title"),
                 t("oneclient.settings.launcher.start_maximized.description"),

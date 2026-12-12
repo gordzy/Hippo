@@ -1,31 +1,115 @@
-//! Puts Hippo's build of the in-game mod where the upstream PolyPlus jar would have gone.
+//! Jars Hippo ships with the launcher and puts into Fabric 1.21.11 instances at launch.
 //!
-//! The jar ships beside the executable rather than inside it, because it is large enough to be
-//! worth keeping out of the binary. The package database is left alone: PolyPlus stays listed and
-//! its switch still decides whether an in-game mod loads at all. Only the file the game sees
-//! changes, and when no jar is installed the upstream one is used as before.
+//! - `hippo-mod.jar`, Hippo's build of the in-game mod, stands in for the upstream PolyPlus jar.
+//!   PolyPlus stays listed in the package database and its switch still decides whether an
+//!   in-game mod loads at all; only the file the game sees changes.
+//! - `e4mc.jar` lets the host share a world opened to LAN through a public address. It is left
+//!   out when the instance already has its own copy, since Fabric refuses two mods with one id.
+//!
+//! The jars sit in the instance's `hippo` folder rather than its mods folder, so the content sync
+//! never mistakes them for mods added by hand.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use oneclient_common::paths;
 
 use crate::LauncherResult;
 
-const JAR_NAME: &str = "hippo-mod.jar";
+const HIPPO_MOD: &str = "hippo-mod.jar";
+const E4MC: &str = "e4mc.jar";
 const MC_VERSION: &str = "1.21.11";
-/// A placeholder ships in the repository so packaging works without a built mod.
+/// A placeholder ships in the repository so packaging works without the real jar.
 const MIN_JAR_BYTES: u64 = 4096;
 
-/// Kept outside the mods folder so the content sync never mistakes it for a mod added by hand.
-pub(crate) fn jar_path(cluster_dir: &Path) -> PathBuf {
-    cluster_dir.join("hippo").join(JAR_NAME)
+pub(crate) fn dir(cluster_dir: &Path) -> PathBuf {
+    cluster_dir.join("hippo")
 }
 
-/// Where the jar sits, in the order it is looked for: a newer one dropped into the data folder,
-/// then the one shipped beside the executable. The data folder comes first so a new in-game mod
-/// can be tried without reinstalling the launcher.
-pub(crate) fn bundled_jar() -> Option<PathBuf> {
-    if let Some(from_env) = std::env::var_os("HIPPO_MOD_JAR").map(PathBuf::from)
+/// Every jar currently set aside for this instance, for the launch arguments.
+pub(crate) fn installed_jars(cluster_dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir(cluster_dir)) else {
+        return Vec::new();
+    };
+    let mut jars: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "jar"))
+        .collect();
+    jars.sort();
+    jars
+}
+
+/// Lays out the shipped jars for this instance and returns the mod files they replace, which the
+/// caller then leaves out of the mods folder.
+pub(crate) async fn prepare(
+    cluster_dir: &Path,
+    is_fabric: bool,
+    mc_version: &str,
+    mod_files: &[String],
+) -> HashSet<String> {
+    let folder = dir(cluster_dir);
+    polyio::remove_dir_all(&folder).await.ok();
+    if !is_fabric || mc_version != MC_VERSION {
+        return HashSet::new();
+    }
+
+    let hippo_mod = shipped(HIPPO_MOD);
+    let e4mc = shipped(E4MC);
+    let plan = plan(mod_files, hippo_mod.is_some(), e4mc.is_some());
+
+    let mut replaced = HashSet::new();
+    if plan.install_hippo_mod
+        && let Some(source) = &hippo_mod
+    {
+        // If ours can't be written the upstream jar stays, so the game still has a menu
+        match copy_in(source, &folder, HIPPO_MOD).await {
+            Ok(()) => replaced = plan.replaced,
+            Err(err) => tracing::warn!(%err, "failed to install the Hippo in-game mod"),
+        }
+    }
+    if plan.install_e4mc
+        && let Some(source) = &e4mc
+        && let Err(err) = copy_in(source, &folder, E4MC).await
+    {
+        tracing::warn!(%err, "failed to install e4mc");
+    }
+    replaced
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Plan {
+    install_hippo_mod: bool,
+    install_e4mc: bool,
+    replaced: HashSet<String>,
+}
+
+fn plan(mod_files: &[String], have_hippo_mod: bool, have_e4mc: bool) -> Plan {
+    let replaced: HashSet<String> = mod_files
+        .iter()
+        .filter(|name| is_upstream(name))
+        .cloned()
+        .collect();
+    let install_hippo_mod = have_hippo_mod && !replaced.is_empty();
+    Plan {
+        install_hippo_mod,
+        install_e4mc: have_e4mc && !mod_files.iter().any(|name| is_e4mc(name)),
+        replaced: if install_hippo_mod { replaced } else { HashSet::new() },
+    }
+}
+
+async fn copy_in(source: &Path, folder: &Path, name: &str) -> LauncherResult<()> {
+    polyio::create_dir_all(folder).await?;
+    polyio::copy(source, folder.join(name)).await?;
+    Ok(())
+}
+
+/// Where a shipped jar is found, in the order it is looked for: a newer one dropped into the data
+/// folder, then the one shipped beside the executable. The data folder comes first so a new jar can
+/// be tried without reinstalling the launcher.
+fn shipped(name: &str) -> Option<PathBuf> {
+    if name == HIPPO_MOD
+        && let Some(from_env) = std::env::var_os("HIPPO_MOD_JAR").map(PathBuf::from)
         && usable(&from_env)
     {
         return Some(from_env);
@@ -33,11 +117,14 @@ pub(crate) fn bundled_jar() -> Option<PathBuf> {
 
     let mut candidates = Vec::new();
     if let Ok(data) = paths::data_dir() {
-        candidates.push(data.join("mod").join(JAR_NAME));
+        candidates.push(data.join("mod").join(name));
     }
-    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
-        candidates.push(dir.join(JAR_NAME));
-        candidates.push(dir.join("resources").join(JAR_NAME));
+    if let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    {
+        candidates.push(exe_dir.join(name));
+        candidates.push(exe_dir.join("resources").join(name));
     }
     candidates.into_iter().find(|path| usable(path))
 }
@@ -46,34 +133,23 @@ fn usable(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() >= MIN_JAR_BYTES)
 }
 
-pub(crate) fn replaces(is_fabric: bool, mc_version: &str) -> bool {
-    is_fabric && mc_version == MC_VERSION && bundled_jar().is_some()
-}
-
-pub(crate) fn is_upstream(file_name: &str) -> bool {
+fn is_upstream(file_name: &str) -> bool {
     let name = file_name.to_ascii_lowercase();
     name.starts_with("polyplus") && name.ends_with(".jar")
 }
 
-pub(crate) async fn remove(cluster_dir: &Path) {
-    polyio::remove_file(jar_path(cluster_dir)).await.ok();
-}
-
-pub(crate) async fn install(cluster_dir: &Path) -> LauncherResult<()> {
-    let Some(source) = bundled_jar() else {
-        return Ok(());
-    };
-    let path = jar_path(cluster_dir);
-    if let Some(parent) = path.parent() {
-        polyio::create_dir_all(parent).await?;
-    }
-    polyio::copy(&source, &path).await?;
-    Ok(())
+fn is_e4mc(file_name: &str) -> bool {
+    let name = file_name.to_ascii_lowercase();
+    name.starts_with("e4mc") && name.ends_with(".jar")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn files(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
 
     #[test]
     fn only_the_upstream_mod_jar_is_replaced() {
@@ -84,10 +160,32 @@ mod tests {
     }
 
     #[test]
+    fn the_hippo_mod_replaces_polyplus_when_both_are_there() {
+        let plan = plan(&files(&["polyplus-2.6.2.jar", "sodium.jar"]), true, true);
+        assert!(plan.install_hippo_mod);
+        assert!(plan.install_e4mc);
+        assert_eq!(plan.replaced, HashSet::from(["polyplus-2.6.2.jar".to_owned()]));
+    }
+
+    #[test]
+    fn nothing_is_replaced_without_the_hippo_mod_or_polyplus() {
+        assert!(plan(&files(&["polyplus-2.6.2.jar"]), false, false).replaced.is_empty());
+        let without_polyplus = plan(&files(&["sodium.jar"]), true, false);
+        assert!(!without_polyplus.install_hippo_mod);
+        assert!(without_polyplus.replaced.is_empty());
+    }
+
+    #[test]
+    fn an_instance_with_its_own_e4mc_keeps_it() {
+        let plan = plan(&files(&["e4mc-fabric-6.1.2.jar"]), false, true);
+        assert!(!plan.install_e4mc);
+    }
+
+    #[test]
     fn a_placeholder_jar_is_not_shipped_to_the_game() {
         let dir = std::env::temp_dir().join(format!("hippo-mod-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
-        let placeholder = dir.join(JAR_NAME);
+        let placeholder = dir.join(HIPPO_MOD);
         std::fs::write(&placeholder, b"not a real jar").expect("write");
         assert!(!usable(&placeholder));
 

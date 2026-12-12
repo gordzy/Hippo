@@ -1000,7 +1000,7 @@ mod tests {
         assert_eq!(loader_plan(&older, Some("  ")), LoaderPlan::Keep);
         assert_eq!(loader_plan(&older, None), LoaderPlan::Keep);
 
-        let managed = cluster(ClusterKind::OneClient, Some("0.14.0"));
+        let managed = cluster(ClusterKind::Hippo Client, Some("0.14.0"));
         assert_eq!(
             loader_plan(&managed, Some("0.15.0")),
             LoaderPlan::Behind {
