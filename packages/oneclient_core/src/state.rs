@@ -214,6 +214,14 @@ pub fn run_startup_tasks(state: &Arc<LauncherState>) {
             tracing::warn!("package cache cleanup failed: {err:#}");
         }
 
+        // After the cache cleanup, so it can't evict essentials still being linked
+        {
+            let state = background.clone();
+            tokio::spawn(async move {
+                crate::hippo_essentials::ensure_hippo_instance(&state).await;
+            });
+        }
+
         background
             .services
             .events

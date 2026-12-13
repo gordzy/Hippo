@@ -156,6 +156,152 @@ async fn install_one(
     Ok(())
 }
 
+/// What the instance Hippo makes for you is called
+pub const HIPPO_INSTANCE_NAME: &str = "Hippo 1.21.11";
+
+/// Gives every install one ready-made Hippo instance: 1.21.11 Fabric with the
+/// essentials. The instance OneClient provisions from its bundles is left alone,
+/// so nothing anyone already has changes under them.
+pub async fn ensure_hippo_instance(state: &Arc<LauncherState>) {
+    if state.settings.read().hippo_instance_created {
+        return;
+    }
+
+    let exists = state
+        .clusters
+        .list()
+        .await
+        .is_ok_and(|clusters| clusters.iter().any(|c| c.name == HIPPO_INSTANCE_NAME));
+
+    if !exists {
+        let global = state.settings.read().global_game_settings.clone();
+        let options = oneclient_cluster::CreateClusterOptions::new(
+            HIPPO_INSTANCE_NAME.to_string(),
+            HIPPO_MC_VERSION.to_string(),
+            GameLoader::Fabric,
+        )
+        .kind(oneclient_db::models::ClusterKind::Modded)
+        .user_created(true);
+        match state.clusters.create(&global, options).await {
+            Ok(cluster) => {
+                tracing::info!(cluster_id = cluster.id, "created the Hippo instance");
+                state
+                    .services
+                    .events
+                    .signal(oneclient_events::Signal::ClustersChanged);
+                install(state, cluster.id).await;
+            }
+            Err(err) => {
+                // Tried again next start
+                tracing::warn!(%err, "could not create the Hippo instance");
+                return;
+            }
+        }
+    }
+
+    adopt_imported_mods(state).await;
+
+    state.settings.write().hippo_instance_created = true;
+    if let Err(err) =
+        crate::settings::store::save_current_settings_and_apply(&state.services, &state.settings)
+            .await
+    {
+        tracing::warn!(%err, "could not save that the Hippo instance exists");
+    }
+}
+
+fn staging_dir() -> Option<std::path::PathBuf> {
+    oneclient_common::paths::data_dir()
+        .ok()
+        .map(|dir| dir.join("hippo").join("imported-mods"))
+}
+
+/// Mod jars from an imported game folder: loose in `mods`, or in a 1.21.11 or
+/// Fabric sub-folder the way Lunar sorts them per version
+fn mod_jars(game_dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let is_jar = |path: &std::path::Path| {
+        path.is_file() && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
+    };
+    let mut jars = Vec::new();
+    let Ok(entries) = std::fs::read_dir(game_dir.join("mods")) else {
+        return jars;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if is_jar(&path) {
+            jars.push(path);
+        } else if path.is_dir() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if name.contains(HIPPO_MC_VERSION) || name.contains("fabric") {
+                if let Ok(inner) = std::fs::read_dir(&path) {
+                    jars.extend(inner.flatten().map(|e| e.path()).filter(|p| is_jar(p)));
+                }
+            }
+        }
+    }
+    jars
+}
+
+/// Keeps the mods from an imported folder until there's a Hippo instance to put them in
+pub async fn stage_mods(game_dir: &std::path::Path) {
+    let jars = mod_jars(game_dir);
+    let Some(staging) = staging_dir().filter(|_| !jars.is_empty()) else {
+        return;
+    };
+    if let Err(err) = polyio::create_dir_all(&staging).await {
+        tracing::warn!(%err, "could not make the folder for imported mods");
+        return;
+    }
+    for jar in jars {
+        let Some(name) = jar.file_name() else { continue };
+        if let Ok(bytes) = polyio::read(&jar).await
+            && let Err(err) = polyio::write(staging.join(name), bytes).await
+        {
+            tracing::warn!(%err, jar = %jar.display(), "could not keep an imported mod");
+        }
+    }
+}
+
+/// Moves staged mods into the Hippo instance, switched off: they were made for
+/// another setup and may clash with the essentials, so the player picks which to use
+pub async fn adopt_imported_mods(state: &Arc<LauncherState>) {
+    let Some(staging) = staging_dir().filter(|dir| dir.is_dir()) else {
+        return;
+    };
+    let Some(cluster) = state.clusters.list().await.ok().and_then(|clusters| {
+        clusters.into_iter().find(|c| c.name == HIPPO_INSTANCE_NAME)
+    }) else {
+        return;
+    };
+    let files: Vec<_> = std::fs::read_dir(&staging)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| (entry.path(), oneclient_common::domain::ContentType::Mod))
+        .collect();
+    if files.is_empty() {
+        return;
+    }
+    let ctx = state.services.content();
+    match PackageStore::import_local_files(&files, cluster.id, &ctx).await {
+        Ok(report) => {
+            for row in &report.imported {
+                let _ = oneclient_content::bundles::set_artifact_enabled_to(
+                    cluster.id, &row.hash, false, &ctx,
+                )
+                .await;
+            }
+            tracing::info!(count = report.imported.len(), "imported mods into the Hippo instance");
+            let _ = polyio::remove_dir_all(&staging).await;
+            state
+                .services
+                .events
+                .signal(oneclient_events::Signal::ClustersChanged);
+        }
+        Err(err) => tracing::warn!(%err, "could not import the staged mods"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

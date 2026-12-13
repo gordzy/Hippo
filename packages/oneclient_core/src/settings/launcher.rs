@@ -49,7 +49,7 @@ pub struct ViewState {
     pub filters: BTreeMap<String, String>,
 }
 
-pub const CURRENT_SETTINGS_VERSION: u32 = 3;
+pub const CURRENT_SETTINGS_VERSION: u32 = 4;
 
 const LEGACY_DEFAULT_MEM_MAX: u32 = 4096;
 
@@ -101,6 +101,8 @@ pub struct LauncherSettings {
     pub nightly_bundles: bool,
     pub data_dir: Option<PathBuf>,
     pub previous_data_dir: Option<PathBuf>,
+    /// Hippo made its own 1.21.11 instance with the essentials
+    pub hippo_instance_created: bool,
 }
 
 impl LauncherSettings {
@@ -123,6 +125,14 @@ impl LauncherSettings {
         }
         if self.settings_version < 3 {
             self.forget_stored_default_memory(oneclient_common::default_mem_max());
+        }
+        if self.settings_version < 4 {
+            // Hippo 1.0.1 moved to the Lunar-style look, and 1.0.0 had shipped with
+            // animations off; installs from then get the new defaults once
+            if self.theme.starts_with("minecraft-") || self.theme == "system:minecraft-dark" {
+                self.theme = "dark".to_string();
+            }
+            self.animations_enabled = true;
         }
         self.settings_version = CURRENT_SETTINGS_VERSION;
     }
@@ -178,6 +188,7 @@ impl Default for LauncherSettings {
             nightly_bundles: false,
             data_dir: None,
             previous_data_dir: None,
+            hippo_instance_created: false,
         }
     }
 }

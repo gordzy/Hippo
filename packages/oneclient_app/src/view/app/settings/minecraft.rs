@@ -309,6 +309,34 @@ impl Component for SettingsMinecraft {
             ))
         };
 
+        let import_dispatch = use_dispatch();
+        let page = page
+            .child(section_header(t("oneclient.settings.minecraft.section.import")))
+            .child(settings_row(
+                IconType::FolderDownload,
+                t("oneclient.settings.minecraft.import_folder.title"),
+                t("oneclient.settings.minecraft.import_folder.description"),
+                crate::components::Button::new()
+                    .secondary()
+                    .on_press(move |_| {
+                        let dispatch = import_dispatch.clone();
+                        spawn(async move {
+                            if let Some(handle) = rfd::AsyncFileDialog::new()
+                                .set_title(t("oneclient.settings.minecraft.import_folder.title"))
+                                .pick_folder()
+                                .await
+                            {
+                                dispatch.import_launcher(
+                                    oneclient_core::MigrationSource::Vanilla,
+                                    handle.path().display().to_string(),
+                                    oneclient_core::ImportTarget::Shared,
+                                );
+                            }
+                        });
+                    })
+                    .text(t("oneclient.settings.minecraft.import_folder.button")),
+            ));
+
         page.into_element()
     }
 }

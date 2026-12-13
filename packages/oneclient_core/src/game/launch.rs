@@ -619,15 +619,22 @@ async fn start(
         &mods_dir,
     ) {
         tracing::debug!(cluster_id, mods_dir = %mods_dir.display(), "redirecting fabric mods folder");
-        // Fabric takes a list of paths, separated like a classpath
-        let separator = if cfg!(windows) { ";" } else { ":" };
-        let mut paths = vec![arg];
-        paths.extend(
-            crate::game::hippo::installed_jars(&cluster.dir()?)
+        jvm_args.push(arg);
+    }
+
+    // Hippo's own jars go in through fabric.addMods, which takes a list of files.
+    // fabric.modsFolder is a single folder, and a list there stops Fabric from starting.
+    if cluster.mc_loader == GameLoader::Fabric {
+        let jars = crate::game::hippo::installed_jars(&cluster.dir()?);
+        if !jars.is_empty() {
+            let separator = if cfg!(windows) { ";" } else { ":" };
+            let list = jars
                 .iter()
-                .map(|jar| jar.display().to_string()),
-        );
-        jvm_args.push(paths.join(separator));
+                .map(|jar| jar.display().to_string())
+                .collect::<Vec<_>>()
+                .join(separator);
+            jvm_args.push(format!("-Dfabric.addMods={list}"));
+        }
     }
 
     jvm_args.push("-Doneclient.discordDetect=net.minecraft.client.main.Main".to_owned());
