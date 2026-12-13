@@ -2374,6 +2374,13 @@ impl Actions {
         state: &Arc<oneclient_core::LauncherState>,
         cluster_id: ClusterId,
     ) -> OptionalModsOutcome {
+        // Hippo never stops a launch to offer the bundles' optional mods;
+        // they stay available from the instance's Mods tab
+        const HIPPO_ASKS_ABOUT_OPTIONAL_MODS: bool = false;
+        if !HIPPO_ASKS_ABOUT_OPTIONAL_MODS {
+            let _ = (state, cluster_id);
+            return OptionalModsOutcome::Launch;
+        }
         let pending = match off_ui({
             let state = state.clone();
             async move {
