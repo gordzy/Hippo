@@ -107,10 +107,10 @@ index 2ad81c8..b2bd049 100644
              .map { it.metadata.version.friendlyString }
              .orElse("")
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..bd2bf7e 100644
+index 2f844b9..34e3583 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,395 @@
+@@ -1,354 +1,396 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -498,6 +498,7 @@ index 2f844b9..bd2bf7e 100644
 +    // hosting services, controller support, menu effects and the startup checks
 +    private val HIPPO_OFF = setOf(
 +        "sentry",
++        "widgets",
 +        "performance telemetry",
 +        "afk profiler",
 +        "socials keybind migration",
@@ -1237,6 +1238,19 @@ index f4a9806..439dada 100644
  
      @JvmStatic
      //? if = 1.8.9 {
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/features/BadMods.kt b/src/main/kotlin/org/polyfrost/polyplus/client/features/BadMods.kt
+index d18401c..bb7e0d1 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/features/BadMods.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/features/BadMods.kt
+@@ -167,7 +167,7 @@ object BadMods {
+                 id = detection.mod.id,
+                 name = name,
+                 message = buildString {
+-                    append(explanation(detection.entry) ?: "$name is known to cause problems with OneClient. We recommend removing it.")
++                    append(explanation(detection.entry) ?: "$name is known to cause problems with Hippo Client. We recommend removing it.")
+                     if (alternative != null) append(" Try ").append(alternative.first).append(" instead.")
+                 },
+                 alternative = alternative,
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/features/HippoHudDefaults.kt b/src/main/kotlin/org/polyfrost/polyplus/client/features/HippoHudDefaults.kt
 new file mode 100644
 index 0000000..cbec80c
@@ -1293,6 +1307,90 @@ index 0000000..cbec80c
 +        }.onFailure { logger.warn("could not style HUD ${hud.configId}", it) }
 +    }
 +}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/features/StartupTimeNotice.kt b/src/main/kotlin/org/polyfrost/polyplus/client/features/StartupTimeNotice.kt
+index dc7f5b2..4e91d36 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/features/StartupTimeNotice.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/features/StartupTimeNotice.kt
+@@ -40,7 +40,7 @@ object StartupTimeNotice {
+     }
+ 
+     private fun setTitle(): String {
+-        return if (LauncherEnvironment.isOneClient) "OneClient" else "PolyPlus"
++        return "Hippo Client"
+     }
+     
+ }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt
+index bfaad66..3061831 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt
+@@ -233,27 +233,18 @@ internal fun AccountSwitcherContent(actions: AccountActions, onClose: () -> Unit
+                 .background(SocialWindowScrim)
+                 .notFocusable()
+                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = close),
+-            contentAlignment = Alignment.Center,
++            // Hippo: a slim drop-down under the account button in the top-left, Lunar style
++            contentAlignment = Alignment.TopStart,
+         ) {
+             Row(
+                 Modifier
+-                    .shellModalSize()
++                    .padding(start = 16.dp, top = 72.dp)
++                    .width(320.dp)
++                    .height(400.dp)
+                     .panel(CARD_RADIUS)
+                     .notFocusable()
+                     .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {},
+             ) {
+-                if (!PolyPlusMainMenuConfig.hideMainMenuAltManager) {
+-                    key(actions.accounts?.firstOrNull { it.active }?.id) {
+-                        PlayerPreview(
+-                            Modifier.fillMaxWidth(PREVIEW_SHARE).widthIn(max = PREVIEW_MAX_WIDTH).fillMaxHeight(),
+-                            source = PlayerPreviewSource.LocalLive,
+-                            initialYaw = 180f + 22.9f,
+-                            live = true,
+-                            modelScale = 0.35F,
+-                        )
+-                    }
+-                    Divider(vertical = true)
+-                }
+                 Column(Modifier.weight(1f).fillMaxHeight()) {
+                     Announce("Accounts")
+                     val page = state.page
+@@ -283,10 +274,7 @@ private fun AccountsHome(state: AccountsPanelState) {
+                 DrillRow("user-plus-01", "Add offline account", null, { state.open(AccountsPage.AddOffline) }, enabled = actions.idle)
+             }
+         }
+-        PanelSection("Connected", divider = showAccounts) {
+-            ConnectedRows(state)
+-            PanelHint("More connections are coming.")
+-        }
++        // Hippo keeps this to accounts only: no Discord linking or other Polyfrost connections
+     }
+ }
+ 
+@@ -426,7 +414,7 @@ private fun DiscordRow() {
+     val name = with(DiscordLink) { link?.label() }
+     val signedOut = state.unavailable == DiscordLink.Unavailable.SignedOut
+     val subtitle = when {
+-        signedOut -> "Couldn't sign in to PolyPlus"
++        signedOut -> "Couldn't sign in"
+         state.waiting -> "Finish in your browser"
+         state.unlinking -> "Unlinking…"
+         confirmUnlink -> "Unlink?"
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/BadModsDialog.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/BadModsDialog.kt
+index 273a047..59216c1 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/BadModsDialog.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/BadModsDialog.kt
+@@ -71,7 +71,7 @@ private fun ColumnScope.DialogBody(content: @Composable ColumnScope.() -> Unit)
+ private fun ColumnScope.BadModsContent(warnings: List<BadMods.Warning>, onDismiss: () -> Unit, onDisable: () -> Unit) {
+     DialogTitle(if (warnings.size == 1) "Problematic mod detected" else "${warnings.size} problematic mods detected")
+     Text(
+-        "These mods are known to cause crashes or conflicts with OneClient. We recommend removing them.",
++        "These mods are known to cause crashes or conflicts with Hippo Client. We recommend removing them.",
+         color = SocialTextSecondary,
+         style = PolyTheme.current.typography.label.copy(fontWeight = FontWeight.Normal),
+     )
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt
 index 8aa3944..975c52f 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt
@@ -1611,6 +1709,36 @@ index 7877697..aff5bdd 100644
  private const val HUD_FIRST_TEXT =
      "Choose what the OneConfig keybind (Right Shift by default) opens first. From the HUD editor, click the logo in the middle to get to your mods."
  private const val SCREENS_TOP = 122f
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/RamGuideScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/RamGuideScreen.kt
+index ad819b3..8c665db 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/RamGuideScreen.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/RamGuideScreen.kt
+@@ -33,14 +33,14 @@ import org.polyfrost.design.ui.theme.PolyTheme
+ import org.polyfrost.polyplus.client.features.JvmAdvisor
+ 
+ private val MEMORY_STEPS = listOf(
+-    "Open OneClient's settings and pick Minecraft settings, under GAME SETTINGS.",
++    "Open Hippo Client's settings and pick Minecraft settings, under GAME SETTINGS.",
+     "Find the Memory row. The dropdown holds presets in GB, and the box beside it takes an exact amount in MB.",
+     "To change it for one instance only, open that instance's own settings and use its Memory row instead.",
+     "Relaunch the game. The new amount takes effect on the next launch.",
+ )
+ 
+ private val JVM_ARGUMENT_STEPS = listOf(
+-    "Open OneClient's settings and pick Minecraft settings, under GAME SETTINGS.",
++    "Open Hippo Client's settings and pick Minecraft settings, under GAME SETTINGS.",
+     "Find the JVM Arguments row, just under Memory. It takes launch arguments separated by spaces.",
+     "Swap the collector flag there and leave the rest of the arguments as they were.",
+     "Relaunch the game. The change takes effect on the next launch.",
+@@ -61,7 +61,7 @@ private fun RamGuideContent(advice: JvmAdvisor.Advice, onDismiss: () -> Unit) {
+         val scroll = rememberScrollState()
+         ScrollContainer(scroll, Modifier.weight(1f, fill = false), scrollbar = false) {
+             Column(Modifier.fillMaxWidth().padding(4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+-                DialogTitle("Allocating RAM in OneClient")
++                DialogTitle("Allocating RAM in Hippo Client")
+                 Box(
+                     modifier = Modifier
+                         .fillMaxWidth()
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/VanillaMenuButton.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/VanillaMenuButton.kt
 index ab3f380..f71d399 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/VanillaMenuButton.kt
@@ -1624,6 +1752,83 @@ index ab3f380..f71d399 100644
              .bounds(screenWidth - SIZE - MARGIN, MARGIN, SIZE, SIZE)
              .build()
  
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyOnboarding.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyOnboarding.kt
+index e39e8f2..952911f 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyOnboarding.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyOnboarding.kt
+@@ -18,14 +18,9 @@ import kotlin.math.roundToInt
+ 
+ private const val REFERENCE_ASPECT = 16f / 9f
+ 
+-internal fun onboardingPending(): Boolean =
+-    !PolyPlusConfig.onboardingCompleted ||
+-        StartupAccessibility.pending() ||
+-        PrivacyConsent.needsPrompt() ||
+-        OnboardingFeatures.needsModSettingsChoice() ||
+-        OnboardingFeatures.needsMotionBlurChoice() ||
+-        OnboardingFeatures.needsGuides() ||
+-        !PolyPlusScreensConfig.onboardingAsked
++// Hippo Client sets everything up in the launcher, so the game never opens Polyfrost's
++// first-run flow (with its terms of service) before the title screen
++internal fun onboardingPending(): Boolean = false
+ 
+ @Composable
+ internal fun BoxScope.LobbySetup(lobby: LobbyShell) {
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/screens/settings/SettingsBody.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/screens/settings/SettingsBody.kt
+index eb88081..e5046c1 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/screens/settings/SettingsBody.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/screens/settings/SettingsBody.kt
+@@ -288,7 +288,7 @@ private fun SettingsRail(entries: List<SettingsEntry>, selected: String, activat
+ internal val SettingsGroup.title: String
+     get() = when (this) {
+         SettingsGroup.Game -> "Game"
+-        SettingsGroup.OneClient -> "OneClient"
++        SettingsGroup.OneClient -> "Hippo Client"
+     }
+ 
+ @Composable
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/launcher/MicrosoftAuth.kt b/src/main/kotlin/org/polyfrost/polyplus/client/launcher/MicrosoftAuth.kt
+index 3bbe2b6..d760d94 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/launcher/MicrosoftAuth.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/launcher/MicrosoftAuth.kt
+@@ -446,13 +446,13 @@ object MicrosoftAuth {
+             "#45de2b",
+             """<svg viewBox="0 0 24 24" class="glyph"><path d="M20 6 9 17l-5-5"/></svg>""",
+             "You're signed in!",
+-            "You can close this tab and return to OneClient.",
++            "You can close this tab and return to Hippo Client.",
+         ),
+         FAILED(
+             "#ff0000",
+             """<svg viewBox="0 0 24 24" class="glyph"><path d="M18 6 6 18M6 6l12 12"/></svg>""",
+             "Sign-in failed",
+-            "Something went wrong. Close this tab and try again from OneClient.",
++            "Something went wrong. Close this tab and try again from Hippo Client.",
+         ),
+     }
+ 
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/launcher/MicrosoftAuthError.kt b/src/main/kotlin/org/polyfrost/polyplus/client/launcher/MicrosoftAuthError.kt
+index 2355928..802650d 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/launcher/MicrosoftAuthError.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/launcher/MicrosoftAuthError.kt
+@@ -145,7 +145,7 @@ object MicrosoftAuthErrors {
+ 
+     fun forStep(step: MsaAuthStep, cause: Throwable? = null): MicrosoftAuthException = when (step) {
+         MsaAuthStep.DeviceCodeRequest -> MicrosoftAuthException(
+-            "PolyPlus could not start the Microsoft sign-in, so no sign-in code could be created.",
++            "Hippo Client could not start the Microsoft sign-in, so no sign-in code could be created.",
+             listOf(
+                 "Check that your internet connection is working",
+                 "Wait a moment and try signing in again",
+@@ -205,7 +205,7 @@ object MicrosoftAuthErrors {
+     }
+ 
+     fun network(cause: Throwable? = null): MicrosoftAuthException = MicrosoftAuthException(
+-        "PolyPlus could not connect to a Microsoft, Xbox, or Minecraft service needed for sign-in. This is usually a local network, DNS, proxy, firewall, hosts file, VPN, or antivirus issue.",
++        "Hippo Client could not connect to a Microsoft, Xbox, or Minecraft service needed for sign-in. This is usually a local network, DNS, proxy, firewall, hosts file, VPN, or antivirus issue.",
+         listOf(
+             "Check that your internet connection is working",
+             "Allow Minecraft through your firewall, antivirus, proxy, VPN, and hosts file rules",
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosNativeSupport.kt b/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosNativeSupport.kt
 index 77c2287..318577e 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosNativeSupport.kt
@@ -1747,8 +1952,48 @@ JPDHLkV1fi7r{w?u
 literal 0
 HcmV?d00001
 
+diff --git a/src/main/resources/assets/polyplus/lang/en_us.json b/src/main/resources/assets/polyplus/lang/en_us.json
+index 62904bb..7529d53 100644
+--- a/src/main/resources/assets/polyplus/lang/en_us.json
++++ b/src/main/resources/assets/polyplus/lang/en_us.json
+@@ -1,7 +1,7 @@
+ {
+   "polyplus.hostWorld": "Host World",
+-  "polyplus.mainmenu.switchToOneClient": "OneClient Menu",
+-  "polyplus.mainmenu.oneClientUnavailable": "The OneClient Menu couldn't start. Restart the game to try again; the reason is in latest.log.",
++  "polyplus.mainmenu.switchToOneClient": "Hippo Client Menu",
++  "polyplus.mainmenu.oneClientUnavailable": "The Hippo Client Menu couldn't start. Restart the game to try again; the reason is in latest.log.",
+   "polyplus.mainmenu.hideInterface": "Hide interface",
+   "polyplus.mainmenu.interfaceHidden": "Interface hidden. Press Escape to show it.",
+   "polyplus.featured.sponsored": "Sponsored",
+@@ -12,13 +12,13 @@
+   "polyplus.serverFolder.pick": "Pick an existing folder",
+   "polyplus.serverSort": "Sort: %s",
+   "polyplus.serverSort.custom": "Custom",
+-  "polyplus.mmc.debugifyNote": "OneClient/PolyPlus note: we automatically disable the bannable features from Debugify, so you can keep playing safely.",
++  "polyplus.mmc.debugifyNote": "Hippo Client note: we automatically disable the bannable features from Debugify, so you can keep playing safely.",
+   "polyplus.session.refresh": "Refresh Session",
+   "polyplus.session.refreshing": "Refreshing session...",
+   "polyplus.session.reconnecting": "Reconnecting...",
+   "polyplus.session.refreshFailed": "Refresh failed - click to retry",
+-  "polyplus.signIn.paused": "Minecraft is limiting sign-ins right now. PolyPlus will try again soon.",
+-  "polyplus.signIn.stopped": "Minecraft is still limiting sign-ins, so PolyPlus stopped trying. Wait a few minutes, then press Try again in Socials.",
++  "polyplus.signIn.paused": "Minecraft is limiting sign-ins right now. Hippo Client will try again soon.",
++  "polyplus.signIn.stopped": "Minecraft is still limiting sign-ins, so Hippo Client stopped trying. Wait a few minutes, then press Try again in Socials.",
+   "polyplus.signIn.limited.title": "Sign-in paused",
+   "polyplus.signIn.limited": "Minecraft is limiting sign-ins right now. Wait a few minutes, then try again.",
+   "polyplus.page.wardrobe": "Wardrobe",
+@@ -27,7 +27,7 @@
+   "polyplus.soundTweaks.tooltip": "Set the volume of each sound separately in SoundTweaks.",
+   "polyplus.options.shaderPacks": "Shader Packs...",
+   "polyplus.sodium.options.view_bobbing.tooltip": "If enabled, the player's view will sway and bob when moving around. Players who experience motion sickness while playing may benefit from disabling this.",
+-  "polyplus.controller.category": "PolyPlus",
++  "polyplus.controller.category": "Hippo Client",
+   "polyplus.controller.openSocials": "Open Socials",
+   "polyplus.controller.openWardrobe": "Open Wardrobe",
+   "polyplus.controller.emoteWheel": "Emote Wheel",
 diff --git a/src/main/resources/fabric.mod.json b/src/main/resources/fabric.mod.json
-index 7e81f14..5536160 100644
+index 7e81f14..61d27fd 100644
 --- a/src/main/resources/fabric.mod.json
 +++ b/src/main/resources/fabric.mod.json
 @@ -6,6 +6,7 @@
@@ -1759,6 +2004,16 @@ index 7e81f14..5536160 100644
          "Polyfrost"
      ],
      "environment": "client",
+@@ -16,9 +17,6 @@
+         "client": [
+             "org.polyfrost.polyplus.PolyPlusEntrypoint"
+         ],
+-        "voicechat": [
+-            "org.polyfrost.polyplus.client.network.p2p.P2PVoicechatPlugin"
+-        ],
+         "debugify": [
+             "org.polyfrost.polyplus.compat.DebugifyBannableFixes"
+         ],
 diff --git a/src/main/resources/icon.png b/src/main/resources/icon.png
 index 1366485b53e0128af60d6078e7b24f774912a708..ed47d583521db686057f33c19182a29e7a8e2c1a 100644
 GIT binary patch

@@ -44,8 +44,10 @@ jobs:
           git fetch -q --depth 1 https://github.com/Polyfrost/PolyPlus "$POLYPLUS_COMMIT"
           git checkout -q FETCH_HEAD
           git apply --verbose ../mod/hippo.patch
-          # Windows only: the macOS and Linux networking libraries are 73 MB of the jar
-          rm src/main/resources/natives/libEOSSDK-Mac-Shipping.dylib src/main/resources/natives/libEOSSDK-Linux-Shipping.so
+          # World hosting is off in Hippo, so none of its networking libraries ship (about 90 MB)
+          rm src/main/resources/natives/libEOSSDK-Mac-Shipping.dylib src/main/resources/natives/libEOSSDK-Linux-Shipping.so src/main/resources/natives/EOSSDK-Win64-Shipping.dll
+          # Hippo leaves out world hosting and the lobby, so their library and sounds stay out of the jar
+          rm -r src/main/resources/assets/polyplus/sounds src/main/resources/assets/polyplus/sounds.json
 
       - name: Build
         if: steps.jar.outputs.cache-hit != 'true'
