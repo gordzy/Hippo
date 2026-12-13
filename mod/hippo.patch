@@ -124,10 +124,10 @@ index 2ad81c8..b2bd049 100644
              .map { it.metadata.version.friendlyString }
              .orElse("")
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..34e3583 100644
+index 2f844b9..91bdc50 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,396 @@
+@@ -1,354 +1,413 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -557,6 +557,22 @@ index 2f844b9..34e3583 100644
 +        }
 +    }
 +
++    // Settings copied over from OneClient keep its lobby, custom pause screen and branded
++    // startup. Hippo resets those to its own menu and Minecraft's screens once per install.
++    private fun hippoMenuReset() {
++        val marker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-menu-reset-1")
++        if (java.nio.file.Files.exists(marker)) return
++        PolyPlusMainMenuConfig.mainMenu = MainMenuChoice.POLYPLUS
++        PolyPlusMainMenuConfig.save()
++        PolyPlusPauseConfig.pauseScreenStyle = org.polyfrost.polyplus.client.gui.pausescreen.PauseScreenStyle.VANILLA
++        PolyPlusPauseConfig.save()
++        PolyPlusConfig.brandedStartup = false
++        PolyPlusConfig.vanillaOfferDismissed = true
++        PolyPlusConfig.save()
++        java.nio.file.Files.createDirectories(marker.parent)
++        java.nio.file.Files.writeString(marker, "")
++    }
++
 +    fun initialize() {
 +        step("sentry") { PolyPlusSentry.initialize() }
 +        step("crash outcome tracker") { CrashOutcomeTracker.installHeartbeat() }
@@ -582,6 +598,7 @@ index 2f844b9..34e3583 100644
 +        step("rich text privacy") { RichTextPrivacy.warmUp() }
 +        step("default settings") { DefaultSettings.initialize() }
 +        step("hippo hud defaults") { HippoHudDefaults.initialize() }
++        step("hippo menu reset") { hippoMenuReset() }
 +        step("pixel icons") { registerPolyPlusPixelIcons() }
 +        step("oneconfig ui") { PolyPlusOneConfigIntegration.register() }
 +        step("sodium settings") { SodiumSettingsPages.register() }
@@ -1464,6 +1481,30 @@ index 8aa3944..975c52f 100644
          }
      }
  
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MainMenuReplacement.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MainMenuReplacement.kt
+index 7aed22e..b80f8ea 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MainMenuReplacement.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MainMenuReplacement.kt
+@@ -24,8 +24,9 @@ object MainMenuReplacement {
+     private var vanillaServerList = false
+ 
+     internal fun choice(): MainMenuChoice {
++        // Hippo Client has no lobby: a saved lobby choice (OneClient's default) opens the Hippo menu
+         val chosen = PolyPlusMainMenuConfig.mainMenu
+-        return if (chosen == MainMenuChoice.LOBBY && lobbyFailed) MainMenuChoice.VANILLA else chosen
++        return if (chosen == MainMenuChoice.LOBBY) MainMenuChoice.POLYPLUS else chosen
+     }
+ 
+     @JvmStatic
+@@ -67,7 +68,7 @@ object MainMenuReplacement {
+     }
+ 
+     @JvmStatic
+-    fun switchToLobby() = switchTo(MainMenuChoice.LOBBY)
++    fun switchToLobby() = switchTo(MainMenuChoice.POLYPLUS)
+ 
+     @JvmStatic
+     fun switchToPolyPlusMenu() = switchTo(MainMenuChoice.POLYPLUS)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 index e940642..5b5faf1 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
