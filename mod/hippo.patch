@@ -11,6 +11,39 @@ index 077ba56..2403b47 100644
                  "minor_mc_version" to minecraftPredicate,
                  "oneconfig_version" to oneconfigVersion,
                  "polycompose_version" to polycomposeVersion,
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinServerSelectionList.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinServerSelectionList.java
+index f3aebce..fac2d85 100644
+--- a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinServerSelectionList.java
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinServerSelectionList.java
+@@ -107,11 +107,17 @@ public abstract class MixinServerSelectionList implements FeaturedServerListAcce
+         if (mutableChildren().contains(moved)) self.setSelected(moved);
+     }
+ 
++    private static boolean polyplus$hippoNoFeatured() {
++        return true;
++    }
++
+     @Override
+     public void polyplus$rebuildFeaturedServers() {
+         var self = (ServerSelectionList) (Object) this;
+         if (FeaturedServerRowRegistry.get(self.getSelected()) != null) self.setSelected(null);
+         FeaturedServerRowRegistry.release(self);
++        // Hippo Client shows only your own servers: no sponsored or featured ones
++        if (polyplus$hippoNoFeatured()) return;
+ 
+         long now = System.currentTimeMillis();
+         var snapshot = FeaturedServers.snapshot();
+@@ -324,6 +330,10 @@ public abstract class MixinServerSelectionList implements FeaturedServerListAcce
+         return polyplus$folders;
+     }
+ 
++    private static boolean polyplus$hippoNoFeatured() {
++        return true;
++    }
++
+     @Override
+     public void polyplus$rebuildFeaturedServers() {
+         var self = (MultiplayerServerListWidget) (Object) this;
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt
 new file mode 100644
 index 0000000..d95fd10
