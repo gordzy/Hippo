@@ -13,10 +13,10 @@ index 077ba56..2403b47 100644
                  "polycompose_version" to polycomposeVersion,
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt
 new file mode 100644
-index 0000000..cb81ceb
+index 0000000..b94178c
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,66 @@
 +package org.polyfrost.polyplus.client
 +
 +import net.minecraft.client.Minecraft
@@ -31,7 +31,7 @@ index 0000000..cb81ceb
 +/** Puts the Hippo Client icon on the game window and taskbar instead of Minecraft's */
 +object HippoWindowIcon {
 +    private val LOGGER = LogManager.getLogger("Hippo Client")
-+    private val SIZES = intArrayOf(16, 32, 48, 64, 128)
++    private val SIZES = listOf(16, 32, 48, 64, 128)
 +
 +    @Volatile
 +    private var applied = false
@@ -46,7 +46,7 @@ index 0000000..cb81ceb
 +    }
 +
 +    private fun set(handle: Long) {
-+        val files = SIZES.mapNotNull { size -> read("/assets/polyplus/hippo/icon_$size.png") }
++        val files: List<ByteBuffer> = SIZES.mapNotNull { size: Int -> read("/assets/polyplus/hippo/icon_$size.png") }
 +        if (files.isEmpty()) return
 +        val decoded = ArrayList<Triple<Int, Int, ByteBuffer>>()
 +        try {
@@ -76,7 +76,8 @@ index 0000000..cb81ceb
 +    }
 +
 +    private fun read(path: String): ByteBuffer? {
-+        val bytes = HippoWindowIcon::class.java.getResourceAsStream(path)?.use { it.readBytes() } ?: return null
++        val stream = HippoWindowIcon.javaClass.getResourceAsStream(path) ?: return null
++        val bytes = stream.use { it.readBytes() }
 +        val buffer = MemoryUtil.memAlloc(bytes.size)
 +        buffer.put(bytes).flip()
 +        return buffer
@@ -856,7 +857,7 @@ index 2f844b9..bfc891a 100644
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCommands.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCommands.kt
-index d669db0..57f5f74 100644
+index d669db0..45bd80d 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCommands.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCommands.kt
 @@ -66,16 +66,16 @@ object PolyPlusCommands {
@@ -875,7 +876,7 @@ index d669db0..57f5f74 100644
              .then(commands.literal("version").executes { ctx ->
                  ctx.source.sendFeedback(
 -                    Component.literal("PolyPlus Client version: ${PolyPlusConstants.VERSION}")
-+                    Component.literal("Hippo Client Client version: ${Hippo ClientConstants.VERSION}")
++                    Component.literal("Hippo Client mod version: ${PolyPlusConstants.VERSION}")
                          .withStyle(ChatFormatting.AQUA),
                  )
                  Command.SINGLE_SUCCESS
@@ -889,7 +890,7 @@ index d669db0..57f5f74 100644
                      )
                  } else {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-index 6e29458..c1ea755 100644
+index 6e29458..c1a4c61 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 @@ -36,7 +36,7 @@ import org.polyfrost.polyplus.client.social.SocialOverlay
@@ -897,7 +898,7 @@ index 6e29458..c1ea755 100644
  import java.nio.file.Path
  
 -object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConstants.NAME} (OneClient)", Category.OTHER) {
-+object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${Hippo ClientConstants.NAME} (Hippo Client)", Category.OTHER) {
++object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "Hippo Client", Category.OTHER) {
      @Transient
      private val LOGGER = LogManager.getLogger()
  
