@@ -1506,7 +1506,7 @@ index 7aed22e..b80f8ea 100644
      @JvmStatic
      fun switchToPolyPlusMenu() = switchTo(MainMenuChoice.POLYPLUS)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
-index e940642..5b5faf1 100644
+index e940642..c98d85b 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 @@ -16,6 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
@@ -1522,7 +1522,17 @@ index e940642..5b5faf1 100644
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.collectAsState
  import androidx.compose.runtime.getValue
-@@ -331,19 +337,53 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
+@@ -161,7 +167,8 @@ internal fun MenuPlayerPreview(modifier: Modifier) {
+             verticalAnchor = 1.0f,
+             initialYaw = MENU_PREVIEW_YAW,
+             live = true,
+-            bottomFadeFraction = 1f - spec.fadeStart,
++            // Standing still like Essential's, still draggable to turn
++            autoSpin = false,
+         )
+     }
+ }
+@@ -331,19 +338,54 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
  @Composable
  internal fun Modifier.menuButtonFrost(): Modifier = sceneFrost(ButtonDefaults.shape)
  
@@ -1538,17 +1548,19 @@ index e940642..5b5faf1 100644
 +    trailing: @Composable () -> Unit = {},
 +) {
 +    val hovered by interactionSource.collectIsHoveredAsState()
++    // Flat, see-through and dark like BatMod's menu, lightening smoothly on hover
++    val fill by animateColorAsState(if (hovered) Color(0x80505050) else Color(0x66000000), tween(160))
++    val edge by animateColorAsState(if (hovered) Color(0x66FFFFFF) else Color(0x1AFFFFFF), tween(160))
 +    Box(
 +        modifier
 +            .height(44.dp)
 +            .drawBehind {
-+                val edge = 2.dp.toPx()
-+                drawRect(if (hovered) Color.White else Color.Black)
-+                val inner = Size(size.width - edge * 2, size.height - edge * 2)
-+                drawRect(Color(0xFF6F6F6F), Offset(edge, edge), inner)
-+                drawRect(Color(0xFFABABAB), Offset(edge, edge), Size(inner.width, edge))
-+                drawRect(Color(0xFF8B8B8B), Offset(edge, edge), Size(edge, inner.height))
-+                drawRect(Color(0xFF565656), Offset(edge, size.height - edge * 3), Size(inner.width, edge * 2))
++                drawRect(fill)
++                val line = 1.dp.toPx()
++                drawRect(edge, Offset.Zero, Size(size.width, line))
++                drawRect(edge, Offset(0f, size.height - line), Size(size.width, line))
++                drawRect(edge, Offset.Zero, Size(line, size.height))
++                drawRect(edge, Offset(size.width - line, 0f), Size(line, size.height))
 +            }
 +            .hoverable(interactionSource)
 +            .control(contentDescription, onClick, shape = RectangleShape, indication = false, interactionSource = interactionSource)
@@ -1580,15 +1592,41 @@ index e940642..5b5faf1 100644
 -            glass = false,
 +            Modifier.fillMaxWidth(),
 +            contentDescription = badge?.let { "$label, $it" } ?: label,
-+            leading = { ThemedIcon(icon, Color.White, 18.dp) },
          )
          if (badge != null) {
              StatusDot(BadgeTone.Accent, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), size = 8.dp)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..428a31e 100644
+index e30762d..a429b3d 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-@@ -415,8 +415,12 @@ private fun MainMenu(
+@@ -2,6 +2,9 @@
+ 
+ package org.polyfrost.polyplus.client.gui
+ 
++import androidx.compose.animation.core.tween
++import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.ui.graphics.graphicsLayer
+ import org.polyfrost.design.ui.a11y.Motion
+ import androidx.compose.animation.AnimatedVisibility
+ import androidx.compose.animation.animateColorAsState
+@@ -399,24 +402,18 @@ private fun MainMenu(
+                     val swapped = PolyPlusMainMenuConfig.swapMainMenuSideColumns
+                     val quickplaySide = if (swapped) Alignment.TopEnd else Alignment.TopStart
+                     val previewSide = if (swapped) Alignment.TopStart else Alignment.TopEnd
+-                    Column(
+-                        modifier = Modifier
+-                            .align(quickplaySide)
+-                            .padding(top = sideTop, start = edgeX(50f), end = edgeX(50f)),
+-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+-                    ) {
+-                        FeaturedServerCard(Modifier, pingTick, actions)
+-                        if (!PolyPlusMainMenuConfig.hideMainMenuQuickplay) {
+-                            LeftColumn(Modifier, quickplay, pingTick, actions)
+-                        }
+-                    }
++                    // Hippo: no quickplay or featured servers
+                     RightColumn(
+                         Modifier
                              .align(previewSide)
                              .padding(top = sideTop, start = edgeX(50f), end = edgeX(50f)),
                          screen,
@@ -1602,22 +1640,61 @@ index e30762d..428a31e 100644
                      WindowControls(
                          Modifier.align(Alignment.TopEnd).padding(horizontal = edgeX(16f), vertical = edgeY(16f)),
                          actions,
-@@ -463,11 +467,10 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
+@@ -462,36 +459,46 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
+ 
  @Composable
  private fun CenterColumn(modifier: Modifier, actions: MenuActions) {
-     Column(modifier = modifier.width(440.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+-    Column(modifier = modifier.width(440.dp), horizontalAlignment = Alignment.CenterHorizontally) {
 -        MainLogo()
 -        Spacer(Modifier.height(16.dp))
++    // Fades and rises in when the menu opens, BatMod style
++    var shown by remember { mutableStateOf(false) }
++    LaunchedEffect(Unit) { shown = true }
++    val intro by animateFloatAsState(
++        if (shown) 1f else 0f,
++        tween(450),
++    )
++    Column(
++        modifier = modifier
++            .width(460.dp)
++            .graphicsLayer { alpha = intro; translationY = (1f - intro) * 24f },
++        horizontalAlignment = Alignment.CenterHorizontally,
++    ) {
          Box(contentAlignment = Alignment.Center) {
 -            Text("ONECLIENT", modifier = Modifier.offset(y = 3.dp), color = PolyTheme.current.onMediaShadow.copy(alpha = WORDMARK_SHADOW_ALPHA), style = PolyTheme.current.typography.body.copy(fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), textAlign = TextAlign.Center)
 -            Text("ONECLIENT", color = PolyTheme.current.onMedia, style = PolyTheme.current.typography.body.copy(fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), textAlign = TextAlign.Center)
-+            val title = PolyTheme.current.typography.body.copy(fontSize = 64.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-+            Text("HIPPO CLIENT", modifier = Modifier.offset(x = 5.dp, y = 5.dp), color = Color(0xFF3F3F3F), style = title, maxLines = 1, softWrap = false)
-+            Text("HIPPO CLIENT", color = Color.White, style = title, maxLines = 1, softWrap = false)
++            Icon(ASSETS + "hippo.svg", Color(0xFF3F3F3F), Modifier.size(120.dp, 72.dp).offset(x = 4.dp, y = 4.dp))
++            Icon(ASSETS + "hippo.svg", Color.White, Modifier.size(120.dp, 72.dp))
          }
-         Spacer(Modifier.height(48.dp))
-         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-@@ -484,14 +487,6 @@ private fun CenterColumn(modifier: Modifier, actions: MenuActions) {
+-        Spacer(Modifier.height(48.dp))
+-        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+-            PillButton("Singleplayer", ASSETS + "user-01.svg", Modifier.fillMaxWidth(), actions.singleplayer)
+-            PillButton("Multiplayer", ASSETS + "users-01.svg", Modifier.fillMaxWidth(), actions.multiplayer)
+-            actions.realms?.let { realms ->
+-                PillButton("Realms", ASSETS + "globe-01.svg", Modifier.fillMaxWidth(), realms)
++        Spacer(Modifier.height(12.dp))
++        Box(contentAlignment = Alignment.Center) {
++            val title = PolyTheme.current.typography.body.copy(fontSize = 46.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
++            Text("HIPPO CLIENT", modifier = Modifier.offset(x = 4.dp, y = 4.dp), color = Color(0xFF3F3F3F), style = title, maxLines = 1, softWrap = false)
++            Text("HIPPO CLIENT", color = Color.White, style = title, maxLines = 1, softWrap = false)
++        }
++        Spacer(Modifier.height(36.dp))
++        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                PillButton("Singleplayer", "", Modifier.weight(1f), actions.singleplayer)
++                PillButton("Multiplayer", "", Modifier.weight(1f), actions.multiplayer)
++            }
++            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                PillButton("Options", "", Modifier.weight(1f), actions.settings)
++                PillButton("Mods", "", Modifier.weight(1f), actions.mods)
+             }
+-            Row(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+-                PillButton("Settings", ASSETS + "settings-02.svg", Modifier.weight(1f), actions.settings)
+-                PillButton("Mods", "settings", Modifier.weight(1f), actions.mods)
++            actions.realms?.let { realms ->
++                PillButton("Realms", "", Modifier.fillMaxWidth(), realms)
+             }
+         }
      }
  }
  
@@ -1632,7 +1709,7 @@ index e30762d..428a31e 100644
  @Composable
  private fun LeftColumn(
      modifier: Modifier,
-@@ -570,25 +565,14 @@ private fun serverStatusText(server: ServerData): String {
+@@ -570,25 +577,14 @@ private fun serverStatusText(server: ServerData): String {
  }
  
  @Composable
@@ -1660,7 +1737,23 @@ index e30762d..428a31e 100644
      }
  }
  
-@@ -716,8 +700,7 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
+@@ -613,14 +609,8 @@ private fun ModIntegrationBar(
+ 
+ @Composable
+ private fun WindowControls(modifier: Modifier, actions: MenuActions) {
++    // Hippo keeps just the quit button up here
+     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+-        MenuIconButton(ASSETS + "logo.svg", "Switch to the lobby", onClick = MainMenuReplacement::switchToLobby)
+-        MenuIconButton(ASSETS + "minecraft-block.svg", "Switch to vanilla main menu", onClick = MainMenuReplacement::switchToVanilla)
+-        ThemeToggleButton()
+-        NotificationBell()
+-        if (!ClientPlatform.isMac) {
+-            MenuIconButton("maximise", "Toggle fullscreen", onClick = actions.fullscreen)
+-        }
+         MenuIconButton(ASSETS + "x-close.svg", "Quit game", danger = true, onClick = actions.quit)
+     }
+ }
+@@ -716,8 +706,7 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
              verticalAlignment = Alignment.CenterVertically,
              horizontalArrangement = Arrangement.spacedBy(8.dp),
          ) {
@@ -1670,7 +1763,7 @@ index e30762d..428a31e 100644
          }
          CopyrightText(
              screen,
-@@ -754,21 +737,7 @@ private fun EdgePinnedPill(
+@@ -754,21 +743,7 @@ private fun EdgePinnedPill(
      leading: @Composable () -> Unit,
      trailing: @Composable () -> Unit,
  ) {
@@ -1767,6 +1860,48 @@ index 7877697..aff5bdd 100644
  private const val HUD_FIRST_TEXT =
      "Choose what the OneConfig keybind (Right Shift by default) opens first. From the HUD editor, click the logo in the middle to get to your mods."
  private const val SCREENS_TOP = 122f
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOneConfigIntegration.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOneConfigIntegration.kt
+index 87eb1fc..edaac67 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOneConfigIntegration.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOneConfigIntegration.kt
+@@ -27,7 +27,7 @@ import org.polyfrost.polyplus.client.utils.ClientPlatform
+ 
+ object PolyPlusOneConfigIntegration {
+     private const val MODS_PAGE = "oneconfig:mods"
+-    private const val BRAND_LOGO = "assets/polyplus/brand/oneclient.svg"
++    private const val BRAND_LOGO = "assets/polyplus/brand/hippoclient.svg"
+     private const val BRAND_ICON = "/assets/polyplus/mainmenu/logo.svg"
+     private const val MOD_ICONS = "assets/polyplus/modicons/"
+     private const val ONECLIENT_GROUP_ORDER = 150
+@@ -54,7 +54,7 @@ object PolyPlusOneConfigIntegration {
+ 
+     private val oneClientGroup = PageGroup.create(
+         "polyplus:oneclient",
+-        PageText.translatable("polyplus.pagegroup.oneclient", "OneClient"),
++        PageText.translatable("polyplus.pagegroup.oneclient", "Hippo Client"),
+         ONECLIENT_GROUP_ORDER,
+     )
+ 
+@@ -82,10 +82,7 @@ object PolyPlusOneConfigIntegration {
+ 
+     private val oneClientPages: List<OneConfigPage> = listOf(
+         OneClientPageSpec("general", "", "General", "settings"),
+-        OneClientPageSpec("cosmetics", "-cosmetics", "Cosmetics", "assets/polyplus/ico/stars.svg"),
+-        OneClientPageSpec("lobby", "-lobby", "Lobby", SOCIAL_ASSETS + "minecraft-block.svg"),
+         OneClientPageSpec("mainmenu", "-mainmenu", "Main menu", "layers"),
+-        OneClientPageSpec("party", "-party", "Party", SOCIAL_ASSETS + "users-01.svg"),
+         OneClientPageSpec("pause", "-pause", "Pause screen", SOCIAL_ASSETS + "pause-circle.svg"),
+         OneClientPageSpec("screens", "-screens", "Screens", "cog"),
+     ).mapIndexed { index, spec -> OneClientConfigPage(spec, index, oneClientGroup) }
+@@ -94,7 +91,7 @@ object PolyPlusOneConfigIntegration {
+     private val screensPage = oneClientPages.last()
+ 
+     fun register() {
+-        if (OneConfigPages.byId(wardrobePage.id) == null) OneConfigPages.register(wardrobePage)
++        // No wardrobe, cosmetics, lobby or party pages in Hippo Client
+         oneClientPages.forEach { OneConfigPages.registerIfAbsent(it) }
+         ModCardIcons.register { modId, defaultIcon -> modCardIcon(modId, defaultIcon) }
+         ModSortModes.register(DefaultModOrder.recommendedMode)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/RamGuideScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/RamGuideScreen.kt
 index ad819b3..8c665db 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/RamGuideScreen.kt
@@ -1913,6 +2048,14 @@ index 77c2287..318577e 100644
  
              !platform.endsWith("-x86_64") -> null
  
+diff --git a/src/main/resources/assets/polyplus/brand/hippoclient.svg b/src/main/resources/assets/polyplus/brand/hippoclient.svg
+new file mode 100644
+index 0000000..0de41b3
+--- /dev/null
++++ b/src/main/resources/assets/polyplus/brand/hippoclient.svg
+@@ -0,0 +1 @@
++<svg width="168" height="18" viewBox="0 0 168 18" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges"><path fill="#FFFFFF" d="M20 0h1v1h-1zM22 0h1v1h-1zM20 1h3v1h-3zM6 2h4v1h-4zM18 2h6v1h-6zM36 2h2v1h-2zM44 2h2v1h-2zM48 2h6v1h-6zM56 2h8v1h-8zM68 2h8v1h-8zM82 2h6v1h-6zM102 2h6v1h-6zM112 2h2v1h-2zM124 2h6v1h-6zM132 2h10v1h-10zM144 2h2v1h-2zM152 2h2v1h-2zM156 2h10v1h-10zM3 3h22v1h-22zM36 3h2v1h-2zM44 3h2v1h-2zM48 3h6v1h-6zM56 3h8v1h-8zM68 3h8v1h-8zM82 3h6v1h-6zM102 3h6v1h-6zM112 3h2v1h-2zM124 3h6v1h-6zM132 3h10v1h-10zM144 3h2v1h-2zM152 3h2v1h-2zM156 3h10v1h-10zM2 4h27v1h-27zM36 4h2v1h-2zM44 4h2v1h-2zM50 4h2v1h-2zM56 4h2v1h-2zM64 4h2v1h-2zM68 4h2v1h-2zM76 4h2v1h-2zM80 4h2v1h-2zM88 4h2v1h-2zM100 4h2v1h-2zM108 4h2v1h-2zM112 4h2v1h-2zM126 4h2v1h-2zM132 4h2v1h-2zM144 4h4v1h-4zM152 4h2v1h-2zM160 4h2v1h-2zM1 5h29v1h-29zM36 5h2v1h-2zM44 5h2v1h-2zM50 5h2v1h-2zM56 5h2v1h-2zM64 5h2v1h-2zM68 5h2v1h-2zM76 5h2v1h-2zM80 5h2v1h-2zM88 5h2v1h-2zM100 5h2v1h-2zM108 5h2v1h-2zM112 5h2v1h-2zM126 5h2v1h-2zM132 5h2v1h-2zM144 5h4v1h-4zM152 5h2v1h-2zM160 5h2v1h-2zM0 6h30v1h-30zM36 6h2v1h-2zM44 6h2v1h-2zM50 6h2v1h-2zM56 6h2v1h-2zM64 6h2v1h-2zM68 6h2v1h-2zM76 6h2v1h-2zM80 6h2v1h-2zM88 6h2v1h-2zM100 6h2v1h-2zM112 6h2v1h-2zM126 6h2v1h-2zM132 6h2v1h-2zM144 6h2v1h-2zM148 6h2v1h-2zM152 6h2v1h-2zM160 6h2v1h-2zM0 7h30v1h-30zM36 7h2v1h-2zM44 7h2v1h-2zM50 7h2v1h-2zM56 7h2v1h-2zM64 7h2v1h-2zM68 7h2v1h-2zM76 7h2v1h-2zM80 7h2v1h-2zM88 7h2v1h-2zM100 7h2v1h-2zM112 7h2v1h-2zM126 7h2v1h-2zM132 7h2v1h-2zM144 7h2v1h-2zM148 7h2v1h-2zM152 7h2v1h-2zM160 7h2v1h-2zM0 8h30v1h-30zM36 8h10v1h-10zM50 8h2v1h-2zM56 8h8v1h-8zM68 8h8v1h-8zM80 8h2v1h-2zM88 8h2v1h-2zM100 8h2v1h-2zM112 8h2v1h-2zM126 8h2v1h-2zM132 8h8v1h-8zM144 8h2v1h-2zM150 8h4v1h-4zM160 8h2v1h-2zM0 9h30v1h-30zM36 9h10v1h-10zM50 9h2v1h-2zM56 9h8v1h-8zM68 9h8v1h-8zM80 9h2v1h-2zM88 9h2v1h-2zM100 9h2v1h-2zM112 9h2v1h-2zM126 9h2v1h-2zM132 9h8v1h-8zM144 9h2v1h-2zM150 9h4v1h-4zM160 9h2v1h-2zM0 10h28v1h-28zM36 10h2v1h-2zM44 10h2v1h-2zM50 10h2v1h-2zM56 10h2v1h-2zM68 10h2v1h-2zM80 10h2v1h-2zM88 10h2v1h-2zM100 10h2v1h-2zM112 10h2v1h-2zM126 10h2v1h-2zM132 10h2v1h-2zM144 10h2v1h-2zM152 10h2v1h-2zM160 10h2v1h-2zM0 11h22v1h-22zM36 11h2v1h-2zM44 11h2v1h-2zM50 11h2v1h-2zM56 11h2v1h-2zM68 11h2v1h-2zM80 11h2v1h-2zM88 11h2v1h-2zM100 11h2v1h-2zM112 11h2v1h-2zM126 11h2v1h-2zM132 11h2v1h-2zM144 11h2v1h-2zM152 11h2v1h-2zM160 11h2v1h-2zM0 12h21v1h-21zM36 12h2v1h-2zM44 12h2v1h-2zM50 12h2v1h-2zM56 12h2v1h-2zM68 12h2v1h-2zM80 12h2v1h-2zM88 12h2v1h-2zM100 12h2v1h-2zM108 12h2v1h-2zM112 12h2v1h-2zM126 12h2v1h-2zM132 12h2v1h-2zM144 12h2v1h-2zM152 12h2v1h-2zM160 12h2v1h-2zM1 13h20v1h-20zM36 13h2v1h-2zM44 13h2v1h-2zM50 13h2v1h-2zM56 13h2v1h-2zM68 13h2v1h-2zM80 13h2v1h-2zM88 13h2v1h-2zM100 13h2v1h-2zM108 13h2v1h-2zM112 13h2v1h-2zM126 13h2v1h-2zM132 13h2v1h-2zM144 13h2v1h-2zM152 13h2v1h-2zM160 13h2v1h-2zM2 14h19v1h-19zM36 14h2v1h-2zM44 14h2v1h-2zM48 14h6v1h-6zM56 14h2v1h-2zM68 14h2v1h-2zM82 14h6v1h-6zM102 14h6v1h-6zM112 14h10v1h-10zM124 14h6v1h-6zM132 14h10v1h-10zM144 14h2v1h-2zM152 14h2v1h-2zM160 14h2v1h-2zM2 15h3v1h-3zM7 15h3v1h-3zM14 15h3v1h-3zM18 15h3v1h-3zM36 15h2v1h-2zM44 15h2v1h-2zM48 15h6v1h-6zM56 15h2v1h-2zM68 15h2v1h-2zM82 15h6v1h-6zM102 15h6v1h-6zM112 15h10v1h-10zM124 15h6v1h-6zM132 15h10v1h-10zM144 15h2v1h-2zM152 15h2v1h-2zM160 15h2v1h-2zM2 16h3v1h-3zM7 16h3v1h-3zM14 16h3v1h-3zM18 16h3v1h-3zM2 17h3v1h-3zM7 17h3v1h-3zM14 17h3v1h-3zM18 17h3v1h-3z"/></svg>
+\ No newline at end of file
 diff --git a/src/main/resources/assets/polyplus/hippo/icon_128.png b/src/main/resources/assets/polyplus/hippo/icon_128.png
 new file mode 100644
 index 0000000000000000000000000000000000000000..e31bb90a1d0245acd451e0e970edec415d370c57
@@ -2448,6 +2591,14 @@ index 62904bb..7529d53 100644
    "polyplus.controller.openSocials": "Open Socials",
    "polyplus.controller.openWardrobe": "Open Wardrobe",
    "polyplus.controller.emoteWheel": "Emote Wheel",
+diff --git a/src/main/resources/assets/polyplus/mainmenu/hippo.svg b/src/main/resources/assets/polyplus/mainmenu/hippo.svg
+new file mode 100644
+index 0000000..ce54eee
+--- /dev/null
++++ b/src/main/resources/assets/polyplus/mainmenu/hippo.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="30" height="18" viewBox="0 0 30 18" shape-rendering="crispEdges"><path fill="#FFFFFF" d="M20 0h1v1h-1zM22 0h1v1h-1zM20 1h3v1h-3zM6 2h4v1h-4zM18 2h6v1h-6zM3 3h22v1h-22zM2 4h27v1h-27zM1 5h29v1h-29zM0 6h30v1h-30zM0 7h30v1h-30zM0 8h30v1h-30zM0 9h30v1h-30zM0 10h28v1h-28zM0 11h22v1h-22zM0 12h21v1h-21zM1 13h20v1h-20zM2 14h19v1h-19zM2 15h3v1h-3zM7 15h3v1h-3zM14 15h3v1h-3zM18 15h3v1h-3zM2 16h3v1h-3zM7 16h3v1h-3zM14 16h3v1h-3zM18 16h3v1h-3zM2 17h3v1h-3zM7 17h3v1h-3zM14 17h3v1h-3zM18 17h3v1h-3z"/></svg>
+\ No newline at end of file
 diff --git a/src/main/resources/fabric.mod.json b/src/main/resources/fabric.mod.json
 index 7e81f14..61d27fd 100644
 --- a/src/main/resources/fabric.mod.json
