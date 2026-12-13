@@ -113,6 +113,8 @@ pub fn system_pair(id: &str) -> Option<(String, String)> {
 }
 
 pub fn system_aware(id: &str, system_dark: bool) -> String {
+    let _ = system_dark;
+    let system_dark = true;
     match system_pair(id) {
         Some((dark, _)) if system_dark => dark,
         Some((_, light)) => light,
@@ -134,10 +136,12 @@ pub fn is_known(id: &str) -> bool {
 }
 
 pub fn resolve_theme(id: &str) -> Rc<Theme> {
+    // Hippo Client is dark only: a light or system choice saved before shows the dark theme
     let id = match id {
-        "amoled" | "grey" => "dark",
-        "white" => "light",
-        id => id,
+        "amoled" | "grey" | "white" | "light" => "dark",
+        "minecraft-light" => "minecraft-dark",
+        id if id == SYSTEM_THEME => "dark",
+        id => id.strip_prefix("system:").unwrap_or(id),
     };
     THEMES.with_borrow(|themes| {
         themes
@@ -610,8 +614,9 @@ mod tests {
             )));
         });
         let system = system_theme_id("test-reef-dark");
+        // Hippo is dark only, so the system choice is dark whatever Windows uses
         assert_eq!(system_aware(&system, true), "test-reef-dark");
-        assert_eq!(system_aware(&system, false), "test-reef-light");
+        assert_eq!(system_aware(&system, false), "test-reef-dark");
         assert_eq!(
             counterpart("test-reef-light").as_deref(),
             Some("test-reef-dark")

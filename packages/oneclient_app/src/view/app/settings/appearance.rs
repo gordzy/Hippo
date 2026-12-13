@@ -15,7 +15,7 @@ use crate::theme::{
     import_theme, is_known, system_theme_id,
 };
 use crate::view::app::settings::appearance_picker::{
-    compose_theme, section, section_with_action, split_theme, style_picker, theme_mode_picker,
+    compose_theme, section_with_action, split_theme, style_picker,
 };
 use crate::view::app::settings::{resettable, settings_row};
 
@@ -79,10 +79,7 @@ impl Component for SettingsAppearance {
                     .width(Size::fill())
                     .spacing(20.)
                     .padding(Gaps::new(0., 0., 12., 0.))
-                    .child(section(
-                        t("oneclient.settings.appearance.mode"),
-                        theme_mode_picker(&settings.theme, &dispatch),
-                    ))
+                    // Hippo Client is dark only, so there's no light, dark or system switch
                     .child(section_with_action(
                         t("oneclient.settings.appearance.style"),
                         Some(theme_actions(&dispatch)),

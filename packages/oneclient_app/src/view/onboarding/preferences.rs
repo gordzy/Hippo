@@ -5,7 +5,7 @@ use crate::hooks::{use_dispatch, use_onboarding_selection, use_settings_snapshot
 use crate::i18n::t;
 use crate::routes::Route;
 use crate::theme::{colors, text_size};
-use crate::view::app::settings::appearance_picker::{section, style_picker, theme_mode_picker};
+use crate::view::app::settings::appearance_picker::{section, style_picker};
 use crate::view::app::settings::settings_row;
 use crate::view::onboarding::parallax_grid::ParallaxGrid;
 use crate::view::onboarding::{
@@ -71,10 +71,6 @@ impl Component for OnboardingPreferences {
                 )
                 .into_element()
             })
-            .child(section(
-                t("oneclient.onboarding.preferences.theme"),
-                theme_mode_picker(&settings.theme, &dispatch),
-            ))
             .child(section(
                 t("oneclient.onboarding.preferences.style"),
                 style_picker(&settings.theme, dense, false),
