@@ -136,7 +136,8 @@ struct SettingsGroup {
     tabs: &'static [SettingsTab],
 }
 
-fn groups() -> [SettingsGroup; 3] {
+// Hippo keeps settings short: no API keys, language, developer or changelog pages
+fn groups() -> [SettingsGroup; 2] {
     [
         SettingsGroup {
             label: t("oneclient.layout.settings.group.launcher"),
@@ -145,17 +146,11 @@ fn groups() -> [SettingsGroup; 3] {
                 SettingsTab::Java,
                 SettingsTab::Storage,
                 SettingsTab::Appearance,
-                SettingsTab::Apis,
-                SettingsTab::Language,
             ],
         },
         SettingsGroup {
             label: t("oneclient.layout.settings.group.game"),
             tabs: &[SettingsTab::MinecraftSettings, SettingsTab::Accounts],
-        },
-        SettingsGroup {
-            label: t("oneclient.layout.settings.group.about"),
-            tabs: &[SettingsTab::DeveloperOptions, SettingsTab::Changelog],
         },
     ]
 }

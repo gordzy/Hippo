@@ -11,6 +11,7 @@ pub mod clusters;
 pub mod disable_warnings;
 mod error;
 pub mod game;
+pub mod hippo_essentials;
 pub mod images;
 pub mod install;
 mod java_store;
@@ -39,6 +40,7 @@ pub use bisect::{
     undo_bisect_answer, use_hidden_dependencies,
 };
 pub use changelog::{ChangelogEntry, fetch_changelog};
+pub use hippo_essentials::HIPPO_MC_VERSION;
 pub use clusters::{
     Cluster, ClusterError, ClusterManager, ClusterStage, ClusterUpdate, CreateClusterOptions,
     apply_bundle_java_override, ensure_from_bundles, ensure_from_versions,

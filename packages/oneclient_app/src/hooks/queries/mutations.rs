@@ -662,6 +662,14 @@ impl MutationCapability for ClusterMutation {
                         } else {
                             None
                         };
+                        if !cluster.uses_bundles()
+                            && oneclient_core::hippo_essentials::applies_to(
+                                &cluster.mc_version,
+                                cluster.mc_loader,
+                            )
+                        {
+                            oneclient_core::hippo_essentials::spawn(state.clone(), cluster.id);
+                        }
                         match bundle_failure.filter(|_| *require_bundles) {
                             Some(reason) => {
                                 match state.clusters.delete(cluster.id, true).await {

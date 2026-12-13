@@ -1,14 +1,14 @@
 {
-  "name": "Smooth Dark",
+  "name": "Hippo Dark",
   "colors": {
     "light": false,
-    "page": "#0B0B0B",
-    "page_elevated": "#131313",
-    "card": "#1A1A1A",
-    "component": "#222222",
-    "border": "#FFFFFF1F",
+    "page": "#0A0A0A",
+    "page_elevated": "#101113",
+    "card": "#121315",
+    "component": "#1A1B1E",
+    "border": "#FFFFFF14",
     "text": "#F2F2F2",
-    "text_secondary": "#A1A1A1",
-    "accent": "#F2F2F2"
+    "text_secondary": "#8A8A8A",
+    "accent": "#A99BC4"
   }
 }

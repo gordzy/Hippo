@@ -674,7 +674,11 @@ async fn start(
 
     apply_env(&mut command, &profile);
 
-    if let Some(token) = oneclient_polyplus::api::launch_token(account).await {
+    // Hippo's in-game mod has no Polyfrost social features, so it gets no Plus token
+    const HIPPO_SENDS_PLUS_TOKEN: bool = false;
+    if HIPPO_SENDS_PLUS_TOKEN
+        && let Some(token) = oneclient_polyplus::api::launch_token(account).await
+    {
         command
             .env("POLYPLUS_TOKEN", token)
             .env("POLYPLUS_TOKEN_PROFILE", account.id.to_string());

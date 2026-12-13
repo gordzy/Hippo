@@ -2,9 +2,7 @@ use std::time::{Duration, Instant};
 
 use freya::prelude::*;
 
-use crate::components::{
-    ActiveClusterPanel, HomeStack, RecentsRow, WheelEdgeChain, normalize_wheel_delta,
-};
+use crate::components::{ActiveClusterPanel, HomeStack, WheelEdgeChain, normalize_wheel_delta};
 use crate::hooks::use_overlay_claims;
 use crate::motion::use_animations_enabled;
 use crate::theme;
@@ -202,7 +200,11 @@ impl Component for Home {
                     publish_progress(stack, to, height);
                 }
             })
-            .on_wheel(on_wheel)
+            .on_wheel(move |e| {
+                // Hippo: Home is a single page, the wheel no longer scrolls to Versions
+                let _ = &on_wheel;
+                let _ = e;
+            })
             .on_global_key_down(move |e: Event<KeyboardEventData>| {
                 // A popup (e.g. create instance) owns Escape while it's open
                 if key_claims.any() {
@@ -224,7 +226,7 @@ impl Component for Home {
                     Key::Named(NamedKey::PageUp) if showing_versions && !focus_in_versions => {
                         open.set(false)
                     }
-                    Key::Named(NamedKey::PageDown) if !showing_versions => open.set(true),
+                    Key::Named(NamedKey::PageDown) if false && !showing_versions => open.set(true),
                     _ => {}
                 }
             })
@@ -235,7 +237,7 @@ impl Component for Home {
                     .height(Size::percent(200.))
                     .offset_y(offset)
                     .child(home_page(show_home))
-                    .child(versions_page(show_versions)),
+                    .child(versions_page(show_versions && false)),
             )
     }
 }
@@ -357,7 +359,7 @@ fn home_page(show: bool) -> Element {
                     .main_align(Alignment::Center)
                     .child(ActiveClusterPanel),
             )
-            .child(RecentsRow)
+
         })
         .into_element()
 }

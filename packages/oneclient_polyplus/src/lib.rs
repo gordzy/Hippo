@@ -176,11 +176,16 @@ impl PlusClient {
     }
 }
 
+const HIPPO_PLUS_OFF: bool = true;
+
 pub fn start(auth: Arc<oneclient_auth::AuthService>, events: EventBus) -> Arc<PlusClient> {
     let client = CLIENT.get_or_init(|| Arc::new(PlusClient::new(auth, events)));
 
     if !STARTED.swap(true, Ordering::SeqCst) {
-        if plus_blocked() {
+        if HIPPO_PLUS_OFF {
+            // Hippo has no friends, chat or parties, so it never opens a Polyfrost Plus session
+            tracing::info!("[plus] session stays off in Hippo Client");
+        } else if plus_blocked() {
             tracing::info!("[plus] session stays off: terms and privacy policy declined");
         } else {
             session::spawn(Arc::clone(client));

@@ -1,5 +1,5 @@
 {
-  "name": "Hippo Light",
+  "name": "Pixel Light",
   "radius_scale": 0,
   "font": "Minecraft",
   "mono_font": "Minecraft",
@@ -7,13 +7,13 @@
   "pixel_icons": true,
   "colors": {
     "light": true,
-    "page": "#F4F4F4",
+    "page": "#F4F4F5",
     "page_elevated": "#FFFFFF",
     "card": "#FFFFFF",
-    "component": "#EAEAEA",
-    "border": "#0000001F",
-    "text": "#111111",
-    "text_secondary": "#5C5C5C",
-    "accent": "#111111"
+    "component": "#EBEBED",
+    "border": "#0000001A",
+    "text": "#0A0A0A",
+    "text_secondary": "#6B6B6B",
+    "accent": "#7A68A6"
   }
 }

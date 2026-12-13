@@ -230,24 +230,21 @@ pub fn is_light() -> bool {
     palette().light
 }
 
+// Hippo draws Home on the plain page colour, so "on art" is just the normal text colour
 pub fn on_art() -> Color {
-    if is_light() { on_media() } else { fg_primary() }
+    fg_primary()
 }
 
 pub fn on_art_secondary() -> Color {
-    if is_light() {
-        on_media().with_a(190)
-    } else {
-        fg_secondary()
-    }
+    fg_secondary()
 }
 
 pub fn art_backdrop() -> Color {
-    if is_light() { Color::BLACK } else { page() }
+    page()
 }
 
 pub fn shade() -> Color {
-    if is_light() { page() } else { Color::BLACK }
+    page()
 }
 
 const ON_LIGHT_BG: Rgb = (22, 30, 54);

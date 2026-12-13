@@ -37,6 +37,10 @@ pub async fn ensure_from_bundles(state: &LauncherState) -> LauncherResult<Vec<Cl
         }
 
         let mc_version = group.mc_version.clone();
+        // Hippo Client only plays 1.21.11
+        if mc_version != crate::HIPPO_MC_VERSION {
+            continue;
+        }
         let name = format!("{mc_version} {loader}");
         let global = state.settings.read().global_game_settings.clone();
         match state
@@ -97,6 +101,9 @@ pub async fn ensure_from_versions(state: &LauncherState) -> LauncherResult<Vec<C
         };
 
         let mc_version = format_mc_version(entry.major_version, minor, entry.patch_version);
+        if mc_version != crate::HIPPO_MC_VERSION {
+            continue;
+        }
 
         if cluster_dao::find_by_version_loader(&state.services.db, &mc_version, loader as i64)
             .await?

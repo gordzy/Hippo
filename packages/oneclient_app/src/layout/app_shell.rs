@@ -1,5 +1,4 @@
 use bytes::Bytes;
-use freya::animation::*;
 use freya::engine::prelude::{Paint, SamplingOptions, SkData, SkImage, SkRect};
 use freya::prelude::*;
 use freya::query::QueryStateData;
@@ -313,32 +312,12 @@ impl Component for AppHomeBackground {
             }
         });
 
-        let (art, art_dep) = {
-            let reader = clusters_query.read();
-            let state = reader.state();
-            let clusters = state.ok().map_or(&[][..], Vec::as_slice);
-            let chosen = home_cluster(clusters, *active_id.read());
-            let dep = chosen.map(|c| c.id);
-            (home_art(chosen), dep)
-        };
-
-        let (_, art_bytes) = art.use_bytes();
-
-        let fade = use_animation_with_dependencies(&art_dep, |conf, _| {
-            conf.on_creation(OnCreation::Run);
-            conf.on_change(OnChange::Rerun);
-            AnimNum::new(0., 1.)
-                .time(520)
-                .ease(Ease::Out)
-                .function(Function::Cubic)
-        });
-        let fade_opacity = fade.get().value();
-
-        ParallaxArt {
-            art_bytes,
-            fade_opacity,
-            parallax_enabled,
-        }
+        // Hippo: a plain backdrop for now, art behind Home can come back later
+        let _ = (parallax_enabled, active_id);
+        rect()
+            .width(Size::fill())
+            .height(Size::fill())
+            .background(colors::page())
         .into_element()
     }
 }

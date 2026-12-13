@@ -187,13 +187,11 @@ impl Component for CreateInstanceModal {
             checks: use_state(Default::default),
             step: use_state(|| 0usize),
             choice: use_state(|| {
-                if prefilled {
-                    TypeChoice::Scratch
-                } else {
-                    TypeChoice::OneClient
-                }
+                // Hippo: new instances are 1.21.11 Fabric with Hippo essentials, no Polyfrost bundles
+                let _ = prefilled;
+                TypeChoice::Scratch
             }),
-            version: use_state(|| prefill_version),
+            version: use_state(|| prefill_version.or_else(|| Some(oneclient_core::HIPPO_MC_VERSION.to_string()))),
             filter: use_state(|| {
                 if prefilled {
                     u8::MAX

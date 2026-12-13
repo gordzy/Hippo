@@ -2,7 +2,7 @@ use freya::animation::*;
 use freya::prelude::*;
 use freya::router::RouterContext;
 
-use crate::components::{Button, Icon, IconType, LobbyHeroChip};
+use crate::components::{Button, Dropdown, Icon, IconType};
 use oneclient_common::parse_mc_version;
 use oneclient_core::clusters::ClusterKind;
 
@@ -74,7 +74,15 @@ impl Component for ActiveClusterPanel {
                         .font_size(text_size(24.))
                         .color(colors::on_art_secondary()),
                 )
-                .child(LobbyHeroChip);
+                .child(
+                    Button::new()
+                        .primary()
+                        .margin(Gaps::new(16., 0., 0., 0.))
+                        .on_press(|_| {
+                            let _ = RouterContext::get().push(Route::Clusters {});
+                        })
+                        .text(t("oneclient.clusters.instance.create.create")),
+                );
         };
 
         let version = cluster.default_name();
@@ -95,20 +103,40 @@ impl Component for ActiveClusterPanel {
         let syncing = launch_syncing(&launcher, cluster.uses_bundles());
         let shared_dir_taken = shared_dir_taken(&game, &sorted, cluster_id);
 
+        // Hippo: one centred block, the instance picker sits beside Play
+        let names: Vec<String> = sorted.iter().map(|c| c.name.clone()).collect();
+        let ids: Vec<i64> = sorted.iter().map(|c| c.id).collect();
+        let picker = Dropdown::new(cluster.name.clone(), names)
+            .outlined()
+            .width(Size::px(220.))
+            .height(Size::px(40.))
+            .on_select(move |index: usize| {
+                if let Some(id) = ids.get(index) {
+                    *active_id.write() = Some(*id);
+                }
+            });
+
         rect()
             .vertical()
             .width(Size::fill())
             .main_align(Alignment::Center)
-            .cross_align(Alignment::Start)
+            .cross_align(Alignment::Center)
+            .spacing(6.)
             .offset_x(slide_x)
             .opacity(p)
             .child(
+                Icon::new(IconType::IconLogo)
+                    .size(88.)
+                    .color(colors::on_art())
+                    .into_element(),
+            )
+            .child(
                 label()
                     .text(title)
-                    .width(Size::fill())
                     .max_lines(1)
                     .text_overflow(TextOverflow::Ellipsis)
-                    .font_size(text_size(56.))
+                    .text_align(TextAlign::Center)
+                    .font_size(text_size(40.))
                     .line_height(1.1)
                     .font_weight(FontWeight::BOLD)
                     .color(colors::on_art()),
@@ -116,7 +144,8 @@ impl Component for ActiveClusterPanel {
             .child(
                 label()
                     .text(subtitle)
-                    .font_size(text_size(16.))
+                    .text_align(TextAlign::Center)
+                    .font_size(text_size(14.))
                     .font_weight(FontWeight::SEMI_BOLD)
                     .color(colors::on_art_secondary()),
             )
@@ -125,7 +154,8 @@ impl Component for ActiveClusterPanel {
                     .horizontal()
                     .spacing(8.)
                     .cross_align(Alignment::Center)
-                    .margin(Gaps::new(8., 0., 0., 0.))
+                    .margin(Gaps::new(18., 0., 0., 0.))
+                    .child(picker)
                     .child(launch_button(
                         cluster_id,
                         dispatch,
@@ -133,7 +163,6 @@ impl Component for ActiveClusterPanel {
                     ))
                     .child(cluster_settings_button(cluster_id)),
             )
-            .child(LobbyHeroChip)
     }
 }
 
@@ -149,7 +178,7 @@ fn launch_button(
         .font_size(text_size(16.))
         .font_weight(FontWeight::from(450))
         .enabled(enabled)
-        .padding(Gaps::new_symmetric(8., 24.))
+        .padding(Gaps::new_symmetric(10., 48.))
         .on_press(move |_| {
             if enabled {
                 dispatch.launch_cluster(cluster_id);

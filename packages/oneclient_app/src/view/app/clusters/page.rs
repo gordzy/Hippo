@@ -423,15 +423,9 @@ impl Component for Clusters {
                             .content(Content::Flex)
                             .spacing(18.)
                             .child(page_header(show_create))
-                            .child(toolbar(tabs, query, inline_search.then(|| filters.clone())))
-                            .maybe_child((!inline_search).then(|| {
-                                rect()
-                                    .horizontal()
-                                    .width(Size::fill())
-                                    .content(Content::Flex)
-                                    .spacing(8.)
-                                    .child(search_input(query, Size::flex(1.)))
-                                    .child(filters)
+                            // Hippo: no tabs, search, filters or sort, the list is short anyway
+                            .maybe_child(false.then(|| {
+                                toolbar(tabs, query, inline_search.then(|| filters.clone()))
                                     .into_element()
                             }))
                             .child(

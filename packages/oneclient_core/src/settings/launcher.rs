@@ -156,7 +156,7 @@ impl Default for LauncherSettings {
             start_maximized: false,
             window_frame_fix: None,
             animations_enabled: true,
-            theme: "minecraft-dark".to_string(),
+            theme: "dark".to_string(),
             accent_color: None,
             language: None,
             view_states: BTreeMap::new(),

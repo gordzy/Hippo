@@ -8,14 +8,9 @@ use crate::theme::{rounded, text_size};
 use crate::{
     Route,
     components::{Avatar, HomeStack, Icon, IconType, use_home_stack},
-    hooks::{
-        settled_or_loading, try_default_account, use_active_cluster_id, use_browser_type,
-        use_chat_allowed, use_chat_unread, use_clusters, use_current_account, use_dispatch,
-        use_notifications_snapshot,
-    },
+    hooks::{try_default_account, use_current_account, use_dispatch},
     i18n::t,
     theme,
-    utils::default_cluster,
 };
 
 const NAVBAR_INTRO_MS: u64 = 460;
@@ -144,7 +139,6 @@ fn navbar_center(is_small: bool) -> impl IntoElement {
     let over_art = home_page_in_view(&route, stack);
     let on_versions = route == Route::Clusters {}
         || (matches!(route, Route::Home {}) && stack.is_some_and(|s| *s.on_versions.read()));
-    let browse_target = browse_target();
 
     rect()
         .horizontal()
@@ -168,39 +162,11 @@ fn navbar_center(is_small: bool) -> impl IntoElement {
             nav_label: t("oneclient.components.navbar.versions"),
             over_art,
         })
-        .child(NavLink {
-            active: matches!(
-                route,
-                Route::Browser {
-                    pick_cluster: true,
-                    ..
-                }
-            ),
-            target: NavTarget::Route(browse_target),
-            nav_label: t("oneclient.components.navbar.browse"),
-            over_art,
-        })
-}
 
-/// Falls back active cluster then most recently played then Versions when none exist
-fn browse_target() -> Route {
-    let clusters = settled_or_loading(&use_clusters()).unwrap_or_default();
-    let active = *use_active_cluster_id().read();
-    let package_type = use_browser_type().read().clone();
-
-    match default_cluster(clusters, active) {
-        Some(cluster) => Route::Browser {
-            cluster_id: cluster.id,
-            package_type: crate::view::app::browser::browsable_type(&package_type, &cluster),
-            pick_cluster: true,
-        },
-        None => Route::Clusters {},
-    }
 }
 
 #[derive(PartialEq, Clone)]
 enum NavTarget {
-    Route(Route),
     /// Home's page, scrolled back up to the top if it was on the versions page
     Home,
     Versions,
@@ -263,10 +229,6 @@ impl Component for NavLink {
             .on_press(move |e: Event<PressEventData>| {
                 e.prevent_default();
                 match &target {
-                    NavTarget::Route(_) if active => {}
-                    NavTarget::Route(route) => {
-                        let _ = RouterContext::get().push(route.clone());
-                    }
                     NavTarget::Home => {
                         if let Some(stack) = stack {
                             stack.set_open(false);
@@ -275,17 +237,10 @@ impl Component for NavLink {
                             let _ = RouterContext::get().push(Route::Home {});
                         }
                     }
-                    NavTarget::Versions => match stack {
-                        Some(stack) => {
-                            stack.set_open(true);
-                            if !at_home {
-                                let _ = RouterContext::get().push(Route::Home {});
-                            }
-                        }
-                        None => {
-                            let _ = RouterContext::get().push(Route::Clusters {});
-                        }
-                    },
+                    // Hippo: instances live on their own page, Home doesn't scroll into it
+                    NavTarget::Versions => {
+                        let _ = RouterContext::get().push(Route::Clusters {});
+                    }
                 }
             })
             .on_pointer_over(move |_| hovering.set(true))
@@ -315,30 +270,10 @@ impl Component for NavbarRight {
         let foreground = self.over_art.then(theme::colors::on_art);
         let current_account = use_current_account();
         let dispatch = use_dispatch();
-        let unread = use_notifications_snapshot().unread_count();
-        let unread_chats = use_chat_unread();
-        let chat_allowed = use_chat_allowed();
-
-        let has_account = settled_or_loading(&current_account)
-            .is_none_or(|account| account.is_some_and(|account| account.is_microsoft()));
 
         let account_uuid = try_default_account(&current_account)
             .map(|account| account.id.to_string())
             .unwrap_or_else(|| uuid::Uuid::nil().to_string());
-
-        let social_dispatch = dispatch.clone();
-        let toggle_social = move |_| {
-            if crate::view::chat::is_chat_window_open() {
-                crate::view::chat::open_chat_window();
-            } else {
-                social_dispatch.toggle_social();
-            }
-        };
-
-        let notif_dispatch = dispatch.clone();
-        let open_notifications = move |_| {
-            notif_dispatch.toggle_notification_center();
-        };
 
         let open_control_center = move |_| {
             dispatch.toggle_control_center();
@@ -350,19 +285,6 @@ impl Component for NavbarRight {
             .main_align(Alignment::End)
             .cross_align(Alignment::Center)
             .spacing(8.)
-            .maybe_child(chat_allowed.then(|| {
-                super::navbar_button(foreground)
-                    .tooltip(t("oneclient.components.navbar.social"))
-                    .enabled(has_account)
-                    .child(social_icon(unread_chats))
-                    .on_press(toggle_social)
-            }))
-            .child(
-                super::navbar_button(foreground)
-                    .tooltip(t("oneclient.components.navbar.notifications"))
-                    .child(notification_bell(unread))
-                    .on_press(open_notifications),
-            )
             .child(
                 super::navbar_button(foreground)
                     .overflow(Overflow::None)
@@ -405,50 +327,4 @@ fn avatar_with_gear(uuid: String) -> impl IntoElement {
                         .color(theme::colors::fg_secondary()),
                 ),
         )
-}
-
-fn social_icon(unread: bool) -> impl IntoElement {
-    rect()
-        .width(Size::px(20.))
-        .height(Size::px(20.))
-        .child(Icon::new(IconType::Users01).size(20.))
-        .maybe_child(unread.then(|| {
-            rect()
-                .position(Position::new_absolute().top(-2.).right(-2.))
-                .width(Size::px(8.))
-                .height(Size::px(8.))
-                .corner_radius(theme::rounded(4.))
-                .background(theme::colors::brand())
-                .layer(Layer::Relative(3))
-                .into_element()
-        }))
-}
-
-fn notification_bell(unread: usize) -> impl IntoElement {
-    rect()
-        .width(Size::px(20.))
-        .height(Size::px(20.))
-        .child(Icon::new(IconType::Bell01).size(20.))
-        .maybe_child((unread > 0).then(|| {
-            rect()
-                .position(Position::new_absolute().top(-4.).right(-4.))
-                .width(Size::px(16.))
-                .height(Size::px(16.))
-                .corner_radius(rounded(8.))
-                .background(theme::colors::danger())
-                .layer(Layer::Relative(3))
-                .center()
-                .child(
-                    label()
-                        .text(if unread > 9 {
-                            "9+".to_string()
-                        } else {
-                            unread.to_string()
-                        })
-                        .font_size(text_size(10.))
-                        .font_weight(FontWeight::SEMI_BOLD)
-                        .color(theme::colors::fg_primary()),
-                )
-                .into_element()
-        }))
 }

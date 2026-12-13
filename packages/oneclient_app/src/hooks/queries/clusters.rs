@@ -18,7 +18,10 @@ impl QueryCapability for ListClustersQuery {
 
     async fn run(&self, _keys: &Self::Keys) -> Result<Self::Ok, Self::Err> {
         let state = crate::launcher::state()?;
-        Ok(state.clusters.list().await?)
+        // Hippo Client only plays 1.21.11, so instances of other versions stay hidden
+        let mut clusters = state.clusters.list().await?;
+        clusters.retain(|cluster| cluster.mc_version == oneclient_core::HIPPO_MC_VERSION);
+        Ok(clusters)
     }
 }
 

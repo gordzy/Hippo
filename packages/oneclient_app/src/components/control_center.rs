@@ -55,11 +55,6 @@ impl Component for ControlPanel {
                     .width(Size::fill())
                     .spacing(2.)
                     .child(NavRow {
-                        icon: IconType::BarChartSquare02,
-                        row_label: t("oneclient.components.control_center.stats"),
-                        target: Route::Stats {},
-                    })
-                    .child(NavRow {
                         icon: IconType::Settings02,
                         row_label: t("oneclient.components.control_center.settings"),
                         target: Route::SettingsLauncher {},

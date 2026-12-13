@@ -27,7 +27,6 @@ use crate::i18n::{t, tf};
 
 pub(crate) use dialogs::modal;
 pub use panel::PartyTab;
-pub use widgets::LobbyHeroChip;
 
 const FRIENDS_STALE: Duration = Duration::from_secs(30);
 

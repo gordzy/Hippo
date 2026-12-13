@@ -94,14 +94,6 @@ pub fn body(wizard: Wizard, picks: &Picks) -> Element {
 fn type_step(mut wizard: Wizard, picks: &Picks) -> Element {
     let cards = [
         (
-            TypeChoice::OneClient,
-            IconType::IconLogo,
-            "Hippo Client",
-            Some(t("oneclient.clusters.instance.steps.recommended")),
-            t("oneclient.clusters.instance.steps.type.oneclient.blurb"),
-            t("oneclient.clusters.instance.steps.type.oneclient.meta"),
-        ),
-        (
             TypeChoice::Scratch,
             IconType::Sliders04,
             t("oneclient.clusters.instance.steps.type.scratch.title"),
@@ -147,7 +139,9 @@ fn type_step(mut wizard: Wizard, picks: &Picks) -> Element {
                         on_press: (move |()| {
                             if !blocked {
                                 wizard.choice.set(choice);
-                                wizard.version.set(None);
+                                wizard.version.set((choice == TypeChoice::Scratch).then(|| {
+                                    oneclient_core::HIPPO_MC_VERSION.to_string()
+                                }));
                                 wizard.picked.set(None);
                                 wizard.editing.set(None);
                             }
