@@ -107,10 +107,10 @@ index 2ad81c8..b2bd049 100644
              .map { it.metadata.version.friendlyString }
              .orElse("")
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..bfc891a 100644
+index 2f844b9..bd2bf7e 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,393 @@
+@@ -1,354 +1,395 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -498,6 +498,8 @@ index 2f844b9..bfc891a 100644
 +    // hosting services, controller support, menu effects and the startup checks
 +    private val HIPPO_OFF = setOf(
 +        "sentry",
++        "performance telemetry",
++        "afk profiler",
 +        "socials keybind migration",
 +        "crash outcome tracker",
 +        "crash log upload",
@@ -890,7 +892,7 @@ index d669db0..45bd80d 100644
                      )
                  } else {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-index 6e29458..c1a4c61 100644
+index 6e29458..efe2536 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 @@ -36,7 +36,7 @@ import org.polyfrost.polyplus.client.social.SocialOverlay
@@ -918,15 +920,16 @@ index 6e29458..c1a4c61 100644
      @Switch(
          title = "Share Performance Stats",
 -        description = "Send your in-game FPS stats, basic hardware info (CPU, GPU, RAM), video settings, installed mods and, while you are AFK, a short spark profile to OneClient so performance regressions get caught and fixed.",
-+        description = "Send your in-game FPS stats, basic hardware info (CPU, GPU, RAM), video settings, installed mods and, while you are AFK, a short spark profile to Hippo Client so performance regressions get caught and fixed.",
++        description = "Send your in-game FPS stats, basic hardware info (CPU, GPU, RAM), video settings, installed mods and, while you are AFK, a short spark profile to Polyfrost. Hippo Client keeps this off and doesn't send it anywhere.",
      )
-     var performanceTelemetry = true
+-    var performanceTelemetry = true
++    var performanceTelemetry = false
  
      @JvmStatic
      @Switch(
          title = "Problematic Mod Warnings",
 -        description = "Warn on startup when an installed mod is on OneClient's list of mods known to cause crashes or conflicts.",
-+        description = "Warn on startup when an installed mod is on Hippo Client's list of mods known to cause crashes or conflicts.",
++        description = "Warn on startup when an installed mod is on Polyfrost's list of mods known to cause crashes or conflicts.",
      )
      var badModWarnings = true
  
