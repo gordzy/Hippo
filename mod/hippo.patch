@@ -44,6 +44,19 @@ index f3aebce..fac2d85 100644
      @Override
      public void polyplus$rebuildFeaturedServers() {
          var self = (MultiplayerServerListWidget) (Object) this;
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/CrashOutcomeTracker.kt b/src/main/kotlin/org/polyfrost/polyplus/client/CrashOutcomeTracker.kt
+index f2f02f1..60f885e 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/CrashOutcomeTracker.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/CrashOutcomeTracker.kt
+@@ -101,7 +101,7 @@ object CrashOutcomeTracker {
+                         val entry = pending.poll() ?: break
+                         entry.complete(CrashKind.HARD_CRASH)
+                     }
+-                }, "PolyPlus Crash Outcome Shutdown"),
++                }, "Hippo Client Crash Outcome Shutdown"),
+             )
+         }
+     }
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
 new file mode 100644
 index 0000000..a3fba59
@@ -250,10 +263,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..9df16a9 100644
+index 2f844b9..4eab1e6 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,414 @@
+@@ -1,354 +1,415 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -684,6 +697,7 @@ index 2f844b9..9df16a9 100644
 +
 +    // Settings copied over from OneClient keep its lobby, custom pause screen and branded
 +    // startup. Hippo resets those to its own menu and Minecraft's screens once per install.
++    @OptIn(org.polyfrost.design.ui.ExperimentalDesignUiApi::class)
 +    private fun hippoMenuReset() {
 +        val marker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-menu-reset-1")
 +        if (java.nio.file.Files.exists(marker)) return
@@ -1021,7 +1035,7 @@ index 2f844b9..9df16a9 100644
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCommands.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCommands.kt
-index d669db0..45bd80d 100644
+index d669db0..a809d03 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCommands.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusCommands.kt
 @@ -66,16 +66,16 @@ object PolyPlusCommands {
@@ -1029,7 +1043,7 @@ index d669db0..45bd80d 100644
                  }
                  PolyPlusClient.refresh()
 -                LOGGER.info("PolyPlus Client refresh triggered via command.")
-+                LOGGER.info("Hippo Client Client refresh triggered via command.")
++                LOGGER.info("Hippo Client refresh triggered via command.")
                  ctx.source.sendFeedback(
 -                    Component.literal("PolyPlus will refresh in the background.")
 +                    Component.literal("Hippo Client will refresh in the background.")
@@ -1399,6 +1413,138 @@ index f4a9806..439dada 100644
  
      @JvmStatic
      //? if = 1.8.9 {
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticCatalog.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticCatalog.kt
+index 626edf7..7d0f013 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticCatalog.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticCatalog.kt
+@@ -629,7 +629,7 @@ object CosmeticCatalog {
+         if (isRuntimeMismatch(error)) {
+             LOGGER.error(
+                 "Failed to decode the cosmetic catalog: the kotlinx-serialization runtime on the " +
+-                    "classpath is older than PolyPlus needs. Update fabric-language-kotlin.",
++                    "classpath is older than Hippo Client needs. Update fabric-language-kotlin.",
+                 error,
+             )
+             return
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticSync.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticSync.kt
+index f2c0d88..09c5057 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticSync.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticSync.kt
+@@ -1024,7 +1024,7 @@ object CosmeticSync {
+         if (dropped > 0 && !capWarned) {
+             capWarned = true
+             LOGGER.warn(
+-                "PolyPlus is at its subscription cap ({}); skipping {} further player(s).",
++                "Hippo Client is at its subscription cap ({}); skipping {} further player(s).",
+                 MAX_PLAYER_SUBSCRIPTIONS,
+                 dropped,
+             )
+@@ -1059,7 +1059,7 @@ object CosmeticSync {
+         val players = pendingSubscriptions.remove(requestId)?.players ?: return
+         rollBackSubscriptions(players)
+         LOGGER.warn(
+-            "PolyPlus subscription request {} was rejected ({}): rolled back {} player(s).",
++            "Hippo Client subscription request {} was rejected ({}): rolled back {} player(s).",
+             requestId,
+             packet.code,
+             players.size,
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/PolyPlusCapeSource.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/PolyPlusCapeSource.kt
+index ec1b6c8..6129727 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/PolyPlusCapeSource.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/PolyPlusCapeSource.kt
+@@ -28,7 +28,7 @@ internal object PolyPlusCapeSource : ManagedCapeSource {
+     }
+ 
+     override suspend fun equip(id: String): Result<Unit> {
+-        val cosmeticId = id.toIntOrNull() ?: return Result.failure(IllegalArgumentException("Unknown PolyPlus cape $id"))
++        val cosmeticId = id.toIntOrNull() ?: return Result.failure(IllegalArgumentException("Unknown Hippo Client cape $id"))
+         return CosmeticService.equip(cosmeticId).also { CapeResolver.invalidate() }
+     }
+ 
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/colors/CosmeticColors.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/colors/CosmeticColors.kt
+index 0dbf075..30eabcf 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/colors/CosmeticColors.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/colors/CosmeticColors.kt
+@@ -327,7 +327,7 @@ object CosmeticColors {
+         when (val verdict = saves.expire(entry, echoExpected)) {
+             SaveVerdict.Saved -> succeed(entry)
+             is SaveVerdict.Rejected -> fail(entry, ColorSaveException(rejectionMessage(verdict.code)))
+-            SaveVerdict.Unconfirmed -> fail(entry, ColorSaveException("Poly+ didn't confirm your colors. Try saving again."))
++            SaveVerdict.Unconfirmed -> fail(entry, ColorSaveException("Hippo Client didn't confirm your colors. Try saving again."))
+             null -> Unit
+         }
+         return entry.value.outcome.await()
+@@ -395,7 +395,7 @@ object CosmeticColors {
+     private fun rejectionMessage(code: String): String = when (code) {
+         "rate_limited" -> "You're changing colors too fast. Wait a few seconds and try again."
+         "not_owned" -> "Custom colors aren't available for this cosmetic."
+-        "bad_request" -> "Poly+ didn't accept those colors."
++        "bad_request" -> "Hippo Client didn't accept those colors."
+         else -> "Couldn't save your colors. Try again."
+     }
+ 
+@@ -460,7 +460,7 @@ object CosmeticColors {
+ 
+     internal fun reset() {
+         for (save in saves.reset()) {
+-            save.value.outcome.complete(Result.failure(ColorSaveException("Lost connection to Poly+ before your colors were saved.")))
++            save.value.outcome.complete(Result.failure(ColorSaveException("Lost connection to Hippo Client before your colors were saved.")))
+         }
+         byPlayer.clear()
+         previews.clear()
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitApi.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitApi.kt
+index 707b5af..e6177fd 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitApi.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitApi.kt
+@@ -17,7 +17,7 @@ import org.polyfrost.polyplus.privacy.PrivacyConsent
+ 
+ internal object OutfitApi {
+     const val PRIVACY_MESSAGE =
+-        "Outfits need the Terms of Service and Privacy Policy. Accept them under Privacy in the PolyPlus settings."
++        "Outfits need the Terms of Service and Privacy Policy. Accept them under Privacy in the Hippo Client settings."
+     private const val OFFLINE_MESSAGE = "Couldn't reach the PolyPlus servers."
+ 
+     fun url(path: String): String = "${PolyPlusConfig.apiUrl}$path"
+@@ -46,11 +46,11 @@ internal object OutfitApi {
+             HttpStatusCode.Conflict -> conflict
+             HttpStatusCode.BadRequest -> backendText(error) ?: badRequest
+             HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden ->
+-                "Couldn't sign in to PolyPlus. Try again in a moment."
++                "Couldn't sign in to Hippo Client. Try again in a moment."
+             HttpStatusCode.TooManyRequests -> "Too many changes at once. Try again in a moment."
+             else -> backendText(error) ?: OFFLINE_MESSAGE
+         }
+-        is ServerResponseException -> "The PolyPlus servers are having trouble. Try again later."
++        is ServerResponseException -> "The Hippo Client servers are having trouble. Try again later."
+         else -> OFFLINE_MESSAGE
+     }
+ 
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitLibrary.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitLibrary.kt
+index b499962..6424e80 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitLibrary.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/outfits/OutfitLibrary.kt
+@@ -177,7 +177,7 @@ object OutfitLibrary {
+         error,
+         notFound = "That outfit no longer exists.",
+         conflict = "You've reached the limit of $limit outfits. Delete one to make room.",
+-        badRequest = "PolyPlus couldn't save that outfit.",
++        badRequest = "Hippo Client couldn't save that outfit.",
+     )
+ 
+     internal fun activeOutfit(): OutfitInfo? = activeOutfitId?.let { id -> outfits.firstOrNull { it.id == id } }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/emotes/duo/DuoEmoteHud.kt b/src/main/kotlin/org/polyfrost/polyplus/client/emotes/duo/DuoEmoteHud.kt
+index 0753010..55ed8a6 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/emotes/duo/DuoEmoteHud.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/emotes/duo/DuoEmoteHud.kt
+@@ -138,7 +138,7 @@ object DuoEmoteHud {
+             val accept = PolyPlusConfig.acceptDuoEmoteKeybind
+             val decline = PolyPlusConfig.declineDuoEmoteKeybind
+             val keys = when {
+-                !accept.isBound -> "Set a key for Accept Duo Emote in the PolyPlus settings to join"
++                !accept.isBound -> "Set a key for Accept Duo Emote in the Hippo Client settings to join"
+                 decline.isBound -> "Press ${key(accept)} to join or ${key(decline)} to say no"
+                 else -> "Press ${key(accept)} to join"
+             }
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/features/BadMods.kt b/src/main/kotlin/org/polyfrost/polyplus/client/features/BadMods.kt
 index d18401c..bb7e0d1 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/features/BadMods.kt
@@ -1468,6 +1614,21 @@ index 0000000..cbec80c
 +        }.onFailure { logger.warn("could not style HUD ${hud.configId}", it) }
 +    }
 +}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/features/ModpackDiff.kt b/src/main/kotlin/org/polyfrost/polyplus/client/features/ModpackDiff.kt
+index 7258706..ab03a8d 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/features/ModpackDiff.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/features/ModpackDiff.kt
+@@ -25,8 +25,8 @@ object ModpackDiff {
+ 
+     // Modrinth slug to display name - on a tie, earlier packs win
+     private val PACKS = listOf(
+-        "oneclient-modpack" to "OneClient modpack",
+-        "oneclient-skyblock" to "OneClient SkyBlock modpack",
++        "oneclient-modpack" to "Hippo Client modpack",
++        "oneclient-skyblock" to "Hippo Client SkyBlock modpack",
+     )
+ 
+     private const val MAX_VERSIONS_CHECKED = 10
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/features/StartupTimeNotice.kt b/src/main/kotlin/org/polyfrost/polyplus/client/features/StartupTimeNotice.kt
 index dc7f5b2..4e91d36 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/features/StartupTimeNotice.kt
@@ -2059,6 +2220,28 @@ index ad819b3..8c665db 100644
                  Box(
                      modifier = Modifier
                          .fillMaxWidth()
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/SocialHostFlow.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/SocialHostFlow.kt
+index 7bfec38..003a9ac 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/SocialHostFlow.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/SocialHostFlow.kt
+@@ -456,7 +456,7 @@ private fun WorldConfigurationModal(
+ }
+ 
+ private fun socialHostModeLabel(mode: HostMode): String = when (mode) {
+-    HostMode.FRIENDS -> "Friends (Poly+)"
++    HostMode.FRIENDS -> "Friends (Hippo Client)"
+     HostMode.LAN -> "LAN"
+ }
+ 
+@@ -517,7 +517,7 @@ private fun InviteFriendsModal(
+         }
+ 
+         when (val status = eosStatus) {
+-            EosStatus.Connecting -> Text("Connecting to Poly+ multiplayer services...", color = SocialTextSecondary, style = PolyTheme.current.typography.small)
++            EosStatus.Connecting -> Text("Connecting to Hippo Client multiplayer services...", color = SocialTextSecondary, style = PolyTheme.current.typography.small)
+             is EosStatus.Failed -> Text(status.reason + " You can still host on LAN.", color = PolyTheme.current.warning, style = PolyTheme.current.typography.small)
+             EosStatus.Ready -> {}
+         }
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/VanillaMenuButton.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/VanillaMenuButton.kt
 index ab3f380..f71d399 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/VanillaMenuButton.kt
@@ -2072,8 +2255,69 @@ index ab3f380..f71d399 100644
              .bounds(screenWidth - SIZE - MARGIN, MARGIN, SIZE, SIZE)
              .build()
  
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/events/ClaimReveal.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/events/ClaimReveal.kt
+index 5b05899..72cb180 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/events/ClaimReveal.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/events/ClaimReveal.kt
+@@ -242,7 +242,7 @@ private fun revealNote(grant: EventGrant?): String? = when (grant?.type) {
+     RewardType.Coupon -> grant.expiresAt?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+         ?.let { "Use it at checkout before ${shortDate(it)}." } ?: "Use it at checkout."
+     RewardType.External -> grant.message ?: "We'll get this one to you outside the game."
+-    RewardType.Unknown -> "Update PolyPlus to see what you got."
++    RewardType.Unknown -> "Update Hippo Client to see what you got."
+     null -> null
+ }
+ 
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/events/EventRewards.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/events/EventRewards.kt
+index ea62e77..d031aaf 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/events/EventRewards.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/events/EventRewards.kt
+@@ -134,7 +134,7 @@ internal fun RewardBlurb(reward: EventReward, modifier: Modifier = Modifier) {
+             reward.validDays?.let { "It works for ${plural(it.toLong(), "day")} after you claim it." },
+         ).joinToString(" ")
+         RewardType.External -> reward.message ?: "We'll get this one to you outside the game."
+-        RewardType.Unknown -> "Update PolyPlus to see this reward."
++        RewardType.Unknown -> "Update Hippo Client to see this reward."
+     }
+     Text(text, modifier, color = PolyTheme.current.mutedText, style = PolyTheme.current.typography.small)
+ }
+@@ -158,7 +158,7 @@ internal fun GrantDetails(grant: EventGrant, onWardrobe: () -> Unit, onMarketpla
+                 TextButton("Open Marketplace", onMarketplace, Modifier.fillMaxWidth(), style = ControlStyle.Secondary, size = ControlSize.Large, fillWidth = true)
+             }
+             RewardType.External -> Text(grant.message ?: "We'll get this one to you outside the game.", color = PolyTheme.current.mutedText, style = PolyTheme.current.typography.small)
+-            RewardType.Unknown -> Text("Claimed. Update PolyPlus to see what you got.", color = PolyTheme.current.mutedText, style = PolyTheme.current.typography.small)
++            RewardType.Unknown -> Text("Claimed. Update Hippo Client to see what you got.", color = PolyTheme.current.mutedText, style = PolyTheme.current.typography.small)
+         }
+     }
+ }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/gamesocial/SoundboardPane.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/gamesocial/SoundboardPane.kt
+index 5e42ea5..60eec11 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/gamesocial/SoundboardPane.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/gamesocial/SoundboardPane.kt
+@@ -159,7 +159,7 @@ internal fun ColumnScope.SoundboardSettings(control: Dp?) {
+             }
+         }
+         if (!PolyPlusConfig.soundboardWheelKeybind.isBound) {
+-            VoiceHint("Set a Soundboard key in PolyPlus keybinds to play sounds from a wheel while you play. Starred sounds come first.")
++            VoiceHint("Set a Soundboard key in Hippo Client keybinds to play sounds from a wheel while you play. Starred sounds come first.")
+         }
+     }
+ 
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/gamesocial/VoicePane.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/gamesocial/VoicePane.kt
+index 08f5649..be9a8d6 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/gamesocial/VoicePane.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/gamesocial/VoicePane.kt
+@@ -177,7 +177,7 @@ internal fun VoiceOptions(voice: PartyVoice.Ui, control: Dp?, talking: @Composab
+                 }
+             }
+             if (inputMode == VoiceInputMode.PUSH_TO_MUTE && !PolyPlusConfig.voicePushToMuteKeybind.isBound) {
+-                VoiceHint("Set a Push to Mute key in PolyPlus keybinds.")
++                VoiceHint("Set a Push to Mute key in Hippo Client keybinds.")
+             }
+         }
+     }
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyChrome.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyChrome.kt
-index 84e4de5..c34756d 100644
+index 84e4de5..8c10f10 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyChrome.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyChrome.kt
 @@ -148,16 +148,12 @@ import org.polyfrost.polyplus.client.lobby.LobbyAdvent
@@ -2135,6 +2379,15 @@ index 84e4de5..c34756d 100644
          LobbyPage.Settings -> SettingsLobbyPage(lobby)
      } }
      LobbyDarkChrome { Navbar(lobby, screen) }
+@@ -492,7 +485,7 @@ private fun BoxScope.Footer(screen: Screen) {
+         horizontalArrangement = Arrangement.spacedBy(8.dp),
+     ) {
+         LobbyIcon("footer-logo", size = 14.dp)
+-        FooterBrandText("${platformLabel()}   PolyPlus ${PolyPlusConstants.VERSION}", 11.sp, SocialTextPrimary)
++        FooterBrandText("${platformLabel()}   Hippo Client ${PolyPlusConstants.VERSION}", 11.sp, SocialTextPrimary)
+         Spacer(Modifier.weight(1f))
+         CopyrightText(screen, 11.sp, SocialTextSecondary, maxLines = 1)
+     }
 @@ -533,7 +526,6 @@ private fun NavbarRow(lobby: LobbyShell, screen: Screen, unread: Boolean) {
              }
              val dot = when {
@@ -2155,6 +2408,57 @@ index 84e4de5..c34756d 100644
  }
  
  internal val NavButtonSize = 34.dp
+@@ -813,7 +802,7 @@ private fun MoreMenu(lobby: LobbyShell, screen: Screen, onClose: () -> Unit) {
+             add(MenuAction(I18n.get("polyplus.mainmenu.hideInterface"), { onClose(); lobby.hideUi() }, icon = "eye-off", shortcutHint = lobby.hideKeyName, size = MenuItemSize.Regular))
+         }
+         add(MenuAction("Replay tour", { onClose(); lobby.replayTour() }, icon = SOCIAL_ASSETS + "play-circle.svg", size = MenuItemSize.Regular))
+-        add(MenuAction("Switch to OneClient v1 main menu", { onClose(); MainMenuReplacement.switchToPolyPlusMenu() }, icon = SOCIAL_ASSETS + "logo.svg", size = MenuItemSize.Regular))
++        add(MenuAction("Switch to Hippo Client v1 main menu", { onClose(); MainMenuReplacement.switchToPolyPlusMenu() }, icon = SOCIAL_ASSETS + "logo.svg", size = MenuItemSize.Regular))
+         add(MenuAction("Switch to vanilla main menu", { onClose(); MainMenuReplacement.switchToVanilla() }, icon = SOCIAL_ASSETS + "minecraft-block.svg", size = MenuItemSize.Regular))
+         if (!PolyPlusMainMenuConfig.hideMainMenuModButtons) {
+             ModIntegrationButtons.withoutModMenu().forEach { button ->
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyCustomize.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyCustomize.kt
+index b23156e..ba6cce7 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyCustomize.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyCustomize.kt
+@@ -140,7 +140,7 @@ private fun HomePage(lobby: LobbyShell, state: CustomizeState) {
+             DrillRow("package-01", "Widgets", null, { state.open(CustomizePage.Widgets) })
+         }
+         PanelSection("Main menu") {
+-            DrillRow("logo", "Switch to OneClient v1 main menu", null, { state.close(); MainMenuReplacement.switchToPolyPlusMenu() })
++            DrillRow("logo", "Switch to Hippo Client v1 main menu", null, { state.close(); MainMenuReplacement.switchToPolyPlusMenu() })
+             DrillRow("minecraft-block", "Switch to vanilla main menu", null, { state.close(); MainMenuReplacement.switchToVanilla() })
+         }
+     }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyFeaturedCard.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyFeaturedCard.kt
+index b877791..a21ccc1 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyFeaturedCard.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyFeaturedCard.kt
+@@ -84,9 +84,9 @@ private fun VanillaOfferCard(modifier: Modifier, onDismiss: () -> Unit) {
+                 Text("Prefer vanilla Minecraft?", Modifier.weight(1f), style = PolyTheme.current.typography.body.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+                 IconButton(icon = SOCIAL_ASSETS + "x-close.svg", contentDescription = "Dismiss", onClick = onDismiss, modifier = Modifier.size(28.dp), tooltipPlacement = TooltipPlacement.BelowStart)
+             }
+-            Text("Switch to the OneClient v1 main menu with Minecraft's own pause screen and startup. To return, press the OneClient logo in the top right of that menu.", color = PolyTheme.current.mutedText, style = PolyTheme.current.typography.small)
++            Text("Switch to the Hippo Client v1 main menu with Minecraft's own pause screen and startup. To return, press the Hippo Client logo in the top right of that menu.", color = PolyTheme.current.mutedText, style = PolyTheme.current.typography.small)
+             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                TextButton(text = "Keep OneClient", onClick = onDismiss, modifier = Modifier.weight(1f).height(CardActionHeight), style = ControlStyle.Tinted, shape = PolyTheme.shape(12.dp), size = ControlSize.Large, fillWidth = true, labelStyle = OfferActionLabel, glass = false)
++                TextButton(text = "Keep Hippo Client", onClick = onDismiss, modifier = Modifier.weight(1f).height(CardActionHeight), style = ControlStyle.Tinted, shape = PolyTheme.shape(12.dp), size = ControlSize.Large, fillWidth = true, labelStyle = OfferActionLabel, glass = false)
+                 TextButton(text = "Use vanilla Minecraft", onClick = MainMenuReplacement::useVanillaOffer, modifier = Modifier.weight(1f).height(CardActionHeight), style = ControlStyle.Tinted, shape = PolyTheme.shape(12.dp), size = ControlSize.Large, fillWidth = true, labelStyle = OfferActionLabel, glass = false)
+             }
+         }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyMultiplayerPage.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyMultiplayerPage.kt
+index e5eeffd..874b291 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyMultiplayerPage.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyMultiplayerPage.kt
+@@ -310,7 +310,7 @@ private fun FriendsPanel(friends: List<OnlineFriend>, availability: SocialAvaila
+                 EmptyState(
+                     if (signInPaused) I18n.get("polyplus.signIn.limited.title") else "Not signed in",
+                     body,
+-                    if (signInPaused) I18n.get("polyplus.signIn.limited") else "Friends need a signed-in Minecraft account and a connection to OneClient.",
++                    if (signInPaused) I18n.get("polyplus.signIn.limited") else "Friends need a signed-in Minecraft account and a connection to Hippo Client.",
+                 ) {
+                     TextButton(
+                         text = "Try again",
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyOnboarding.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyOnboarding.kt
 index e39e8f2..952911f 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyOnboarding.kt
@@ -2177,6 +2481,19 @@ index e39e8f2..952911f 100644
  
  @Composable
  internal fun BoxScope.LobbySetup(lobby: LobbyShell) {
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbysocial/SocialPage.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbysocial/SocialPage.kt
+index 3151854..3a4ae8b 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbysocial/SocialPage.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbysocial/SocialPage.kt
+@@ -116,7 +116,7 @@ internal fun BlockedMessage(availability: SocialAvailability, source: SocialSour
+                 text = if (signInPaused) {
+                     I18n.get("polyplus.signIn.limited")
+                 } else {
+-                    "Friends, messages and hosted worlds need a signed-in Minecraft account and a connection to OneClient."
++                    "Friends, messages and hosted worlds need a signed-in Minecraft account and a connection to Hippo Client."
+                 },
+             ) {
+                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/marketplace/MarketplaceFraming.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/marketplace/MarketplaceFraming.kt
 deleted file mode 100644
 index 17b25ab..0000000
@@ -5702,6 +6019,131 @@ index eb88081..e5046c1 100644
      }
  
  @Composable
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeCapes.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeCapes.kt
+index d43bbd6..c862159 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeCapes.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeCapes.kt
+@@ -172,7 +172,7 @@ internal fun CapesPage(
+         val owned = items.filter { it.type == CosmeticType.Cape && it.owned }
+         capeEntries(
+             polyPlus = owned.map { WardrobeEntry.Owned(it) },
+-            polyPlusEmpty = "You don't own any PolyPlus capes yet.",
++            polyPlusEmpty = "You don't own any Hippo Client capes yet.",
+             polyPlusCape = owned.firstOrNull { it.equipped }?.let { capeName(it) },
+             mojangState = mojangState,
+             matches = { true },
+@@ -312,7 +312,7 @@ private fun sourceName(provider: CapeProvider): String =
+ 
+ private fun whoSees(provider: CapeProvider): String = when (provider) {
+     CapeProvider.MOJANG -> "Everyone sees this."
+-    CapeProvider.POLYPLUS -> "Players with PolyPlus see this."
++    CapeProvider.POLYPLUS -> "Players with Hippo Client see this."
+     CapeProvider.OTHER -> "Players with that cape mod see this."
+     CapeProvider.WYNNTILS -> "Players with Wynntils see this on Wynncraft."
+     else -> "Players with ${provider.displayName} see this."
+@@ -343,7 +343,7 @@ internal fun CapeSummary(polyPlusCape: String?) {
+     var ordering by remember { mutableStateOf(false) }
+     val name = when (winner) {
+         null -> "No cape is showing"
+-        CapeProvider.POLYPLUS -> polyPlusCape ?: "PolyPlus cape"
++        CapeProvider.POLYPLUS -> polyPlusCape ?: "Hippo Client cape"
+         CapeProvider.MOJANG -> (MojangCapeService.state as? MojangCapeState.Loaded)?.capes?.firstOrNull { it.active }?.name ?: "Minecraft cape"
+         CapeProvider.OTHER -> otherName
+         else -> modCapeName(winner)
+@@ -351,7 +351,7 @@ internal fun CapeSummary(polyPlusCape: String?) {
+     val detail = when {
+         winner == null -> "Equip a cape below, or check your cape order."
+         winner != CapeProvider.POLYPLUS && polyPlusCape != null && !CapeOrder.isEnabled(CapeProvider.POLYPLUS) ->
+-            "${whoSees(winner)} Players with PolyPlus still see your PolyPlus cape."
++            "${whoSees(winner)} Players with Hippo Client still see your Hippo Client cape."
+         else -> whoSees(winner)
+     }
+     Row(
+@@ -401,7 +401,7 @@ internal fun CapeProviderHeading(provider: CapeProvider, hasCape: Boolean, onlin
+         else -> "Installed"
+     }
+     val hint = when {
+-        !enabled && provider == CapeProvider.MOJANG -> "Off in your cape order. Players without PolyPlus still see it."
++        !enabled && provider == CapeProvider.MOJANG -> "Off in your cape order. Players without Hippo Client still see it."
+         !enabled -> "Off in your cape order, so you won't see these capes."
+         provider == CapeProvider.COSMETICA && !CosmeticaCapeSource.signedIn() ->
+             "Cosmetica isn't signed in, so you can only show or hide its cape here."
+@@ -474,7 +474,7 @@ private fun CapeOrderSheet(onDismiss: () -> Unit) {
+         scrollBody = false,
+     ) {
+         Text(
+-            "Each player shows the cape from the first provider here that has one. Drag to change the order. PolyPlus always stays on top.",
++            "Each player shows the cape from the first provider here that has one. Drag to change the order. Hippo Client always stays on top.",
+             color = theme.textColorSecondary,
+             style = theme.typography.small,
+         )
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeGrid.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeGrid.kt
+index 6f79ca2..5513448 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeGrid.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeGrid.kt
+@@ -934,7 +934,7 @@ private fun LibraryIntro(note: String, action: String?, onAction: () -> Unit) {
+ private fun ConsentNote(text: String, onConsent: () -> Unit) {
+     var open by remember { mutableStateOf(false) }
+     if (open) {
+-        ConsentStep("PolyPlus capes and cosmetics need online services.", Modifier.fillMaxWidth(), { open = false }) {
++        ConsentStep("Hippo Client capes and cosmetics need online services.", Modifier.fillMaxWidth(), { open = false }) {
+             open = false
+             onConsent()
+         }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeLoading.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeLoading.kt
+index 06cfadb..e342176 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeLoading.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeLoading.kt
+@@ -44,8 +44,8 @@ internal fun CosmeticsLoadingScreen(
+         )
+         Text(
+             when {
+-                outdatedRuntime -> "PolyPlus needs a newer Fabric Language Kotlin. Update it and restart the game."
+-                failed -> "PolyPlus couldn't reach its servers (${state.failure}). Check your connection and try again."
++                outdatedRuntime -> "Hippo Client needs a newer Fabric Language Kotlin. Update it and restart the game."
++                failed -> "Hippo Client couldn't reach its servers (${state.failure}). Check your connection and try again."
+                 else -> state.label
+             },
+             modifier = Modifier.width(360.dp),
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeModels.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeModels.kt
+index 8997e3d..6a0ff64 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeModels.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeModels.kt
+@@ -100,7 +100,7 @@ internal fun checkoutFailureMessage(error: Throwable): String =
+ internal fun wardrobeFailure(error: Throwable, action: String): String {
+     LOGGER.warn("Couldn't {}: {}: {}", action, error.javaClass.simpleName, error.message?.replace(URL_QUERY, ""))
+     return when (error) {
+-        is OnlineServicesDisabledException -> "Accept the Terms of Service and Privacy Policy under Privacy in the PolyPlus settings."
++        is OnlineServicesDisabledException -> "Accept the Terms of Service and Privacy Policy under Privacy in the Hippo Client settings."
+         is CosmeticService.SkinModelUnknown -> "Your skin is still loading. Try again in a moment."
+         is ColorSaveException -> error.message ?: "Couldn't $action. Try again later."
+         else -> "Couldn't $action. Try again later."
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeRedeem.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeRedeem.kt
+index 4bf7e25..04209ad 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeRedeem.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeRedeem.kt
+@@ -160,7 +160,7 @@ private fun RedeemedReward(grant: EventGrant) {
+                 Text(grant.name ?: "Special reward", color = theme.textColor, style = titleStyle)
+                 Text(grant.message ?: "We'll get this one to you outside the game.", color = theme.textColorSecondary, style = theme.typography.small)
+             }
+-            RewardType.Unknown -> Text("Update PolyPlus to see what you got.", color = theme.textColorSecondary, style = theme.typography.small)
++            RewardType.Unknown -> Text("Update Hippo Client to see what you got.", color = theme.textColorSecondary, style = theme.typography.small)
+         }
+     }
+ }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeStoreData.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeStoreData.kt
+index b4d2704..0063be2 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeStoreData.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/wardrobe/WardrobeStoreData.kt
+@@ -258,7 +258,7 @@ internal fun buildWardrobeEntries(
+                     polyPlusEmpty = when {
+                         CosmeticType.Cape in store.failedTypes -> STORE_FAILED
+                         store.loading -> STORE_LOADING
+-                        else -> "No PolyPlus capes found."
++                        else -> "No Hippo Client capes found."
+                     },
+                     polyPlusCape = items.firstOrNull { it.type == CosmeticType.Cape && it.equipped }?.let { capeName(it) },
+                     mojangState = mojangState,
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/launcher/MicrosoftAuth.kt b/src/main/kotlin/org/polyfrost/polyplus/client/launcher/MicrosoftAuth.kt
 index 3bbe2b6..d760d94 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/launcher/MicrosoftAuth.kt
@@ -5744,8 +6186,34 @@ index 2355928..802650d 100644
          listOf(
              "Check that your internet connection is working",
              "Allow Minecraft through your firewall, antivirus, proxy, VPN, and hosts file rules",
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/material/NameplateMaterialBackend.kt b/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/material/NameplateMaterialBackend.kt
+index ae968b0..38355b4 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/material/NameplateMaterialBackend.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/material/NameplateMaterialBackend.kt
+@@ -1171,7 +1171,7 @@ object NameplateMaterialBackend : NameplatePackTarget {
+             offset = 0
+         }
+         if (uniformBuffer == uniformBuffers.size) {
+-            uniformBuffers += device.createBuffer({ "PolyPlus nameplate effects" }, GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_COPY_DST, maxOf(UNIFORM_CHUNK, bytes).toLong())
++            uniformBuffers += device.createBuffer({ "Hippo Client nameplate effects" }, GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_COPY_DST, maxOf(UNIFORM_CHUNK, bytes).toLong())
+             offset = 0
+         }
+         //? if >= 26.3 {
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosFailureDiagnosis.kt b/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosFailureDiagnosis.kt
+index 522bc4a..b3215c4 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosFailureDiagnosis.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosFailureDiagnosis.kt
+@@ -14,7 +14,7 @@ object EosFailureDiagnosis {
+                 "descriptors EOS needs. Note that this is a limitation of Epic's SDK, not of your connection."
+         }
+         if (backendReachable) {
+-            return "The Poly+ backend is connected, so the network itself is up; EOS specifically cannot reach " +
++            return "The Hippo Client backend is connected, so the network itself is up; EOS specifically cannot reach " +
+                 "api.epicgames.dev. A DNS blocker, VPN or per-application firewall rule is the usual cause."
+         }
+         return null
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosNativeSupport.kt b/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosNativeSupport.kt
-index 77c2287..318577e 100644
+index 77c2287..a9d4499 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosNativeSupport.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/network/eos/EosNativeSupport.kt
 @@ -9,11 +9,9 @@ import javax.management.ObjectName
@@ -5761,7 +6229,7 @@ index 77c2287..318577e 100644
      )
  
      private val REQUIRED_X86_FEATURES = listOf("ssse3", "sse4.1", "sse4.2", "popcnt")
-@@ -47,7 +45,7 @@ object EosNativeSupport {
+@@ -47,12 +45,12 @@ object EosNativeSupport {
      val unsupportedReason: String? = run {
          when {
              platform !in BUNDLED_PLATFORMS ->
@@ -5770,8 +6238,102 @@ index 77c2287..318577e 100644
  
              !platform.endsWith("-x86_64") -> null
  
+             else -> missingX86Features()?.let {
+-                "Poly+ multiplayer is disabled, your processor doesn't meet the minimum requirements."
++                "Hippo Client multiplayer is disabled, your processor doesn't meet the minimum requirements."
+             }
+         }
+     }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/network/http/PolyAuthorization.kt b/src/main/kotlin/org/polyfrost/polyplus/client/network/http/PolyAuthorization.kt
+index 6859712..bee78f3 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/network/http/PolyAuthorization.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/network/http/PolyAuthorization.kt
+@@ -86,9 +86,9 @@ object PolyAuthorization {
+     class LoginPausedException(retryInMs: Long, val stopped: Boolean = false, val mojang: Boolean = false) :
+         Exception(
+             if (stopped) {
+-                "PolyPlus sign-in stopped after repeated Mojang rate limits; waiting for a retry or a new session"
++                "Hippo Client sign-in stopped after repeated Mojang rate limits; waiting for a retry or a new session"
+             } else {
+-                "PolyPlus sign-in is rate limited; retrying in ${retryInMs / 1000}s"
++                "Hippo Client sign-in is rate limited; retrying in ${retryInMs / 1000}s"
+             },
+         )
+ 
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/network/p2p/EosVoicechatServerSocket.kt b/src/main/kotlin/org/polyfrost/polyplus/client/network/p2p/EosVoicechatServerSocket.kt
+index 99c7b32..45d6aed 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/network/p2p/EosVoicechatServerSocket.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/network/p2p/EosVoicechatServerSocket.kt
+@@ -23,7 +23,7 @@ internal class EosVoicechatServerSocket : VoicechatSocket {
+ 
+     override fun open(port: Int, bindAddress: String) {
+         logger.info(
+-            "Opening the PolyPlus P2P voice chat server bridge on {}:{}",
++            "Opening the Hippo Client P2P voice chat server bridge on {}:{}",
+             bindAddress,
+             port,
+         )
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/network/p2p/P2PSessionManager.kt b/src/main/kotlin/org/polyfrost/polyplus/client/network/p2p/P2PSessionManager.kt
+index f6d3ab5..d9ac60b 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/network/p2p/P2PSessionManager.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/network/p2p/P2PSessionManager.kt
+@@ -100,9 +100,9 @@ object P2PSessionManager {
+     private var authJob: Job? = null
+ 
+     private const val CONSENT_REQUIRED =
+-        "Poly+ multiplayer is off until you accept the Terms of Service and Privacy Policy."
++        "Hippo Client multiplayer is off until you accept the Terms of Service and Privacy Policy."
+     private const val RESTART_REQUIRED =
+-        "Restart your game to turn Poly+ multiplayer back on."
++        "Restart your game to turn Hippo Client multiplayer back on."
+ 
+     private const val AUTH_READY_TIMEOUT_MS = 15_000L
+     // EOS Connect auth expires after an hour, and gg.sona.eos doesn't expose EOS_Connect_AddNotifyAuthExpiration
+@@ -192,7 +192,7 @@ object P2PSessionManager {
+                         when {
+                             started == null -> {
+                                 if (PrivacyConsent.allowsOnlineServices()) {
+-                                    _status.value = EosStatus.Failed("Unable to start Poly+ multiplayer services.")
++                                    _status.value = EosStatus.Failed("Unable to start Hippo Client multiplayer services.")
+                                 }
+                                 false
+                             }
+@@ -485,7 +485,7 @@ object P2PSessionManager {
+                     .explain(EosFailureDiagnosis.openFileDescriptors(), PolyConnection.isConnected)
+                     ?.let(LOGGER::error)
+             }
+-            return fail("EOS Connect login failed; P2P hosting/joining is unavailable", it, "Unable to connect to Poly+ multiplayer services.")
++            return fail("EOS Connect login failed; P2P hosting/joining is unavailable", it, "Unable to connect to Hippo Client multiplayer services.")
+         }
+ 
+         if (!isCurrent(bridge)) {
+@@ -589,7 +589,7 @@ object P2PSessionManager {
+     private suspend fun joinLaunchInvite(inviteId: Int) {
+         if (!awaitEosReady()) {
+             LOGGER.error("Gave up waiting for EOS Connect readiness; cannot join invite {}", inviteId)
+-            val reason = (status.value as? EosStatus.Failed)?.reason ?: "Poly+ multiplayer took too long to connect."
++            val reason = (status.value as? EosStatus.Failed)?.reason ?: "Hippo Client multiplayer took too long to connect."
+             Notifications.error("PolyPlus", reason)
+             return
+         }
+@@ -680,13 +680,13 @@ object P2PSessionManager {
+         //? if = 1.8.9 {
+         /*minecraft.execute {
+             val screen = ConnectScreen(TitleScreen(), minecraft, P2P_PLACEHOLDER_IP, 2)
+-            minecraft.setCurrentServerEntry(ServerListEntry("PolyPlus P2P session", P2P_PLACEHOLDER_IP, false))
++            minecraft.setCurrentServerEntry(ServerListEntry("Hippo Client P2P session", P2P_PLACEHOLDER_IP, false))
+             minecraft.setScreen(screen)
+         }
+         *///?} else {
+         val address = ServerAddress.parseString("$P2P_PLACEHOLDER_IP:2")
+         val serverData = ServerData(
+-            "PolyPlus P2P session",
++            "Hippo Client P2P session",
+             P2P_PLACEHOLDER_IP,
+             ServerData.Type.OTHER,
+         )
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/network/websocket/PolyConnection.kt b/src/main/kotlin/org/polyfrost/polyplus/client/network/websocket/PolyConnection.kt
-index f3d493a..fd62d26 100644
+index f3d493a..8ec48c6 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/network/websocket/PolyConnection.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/network/websocket/PolyConnection.kt
 @@ -19,7 +19,6 @@ import org.polyfrost.polyplus.client.PolyPlusConfig
@@ -5782,6 +6344,15 @@ index f3d493a..fd62d26 100644
  import org.polyfrost.polyplus.client.utils.runSuspendCatching
  import org.polyfrost.polyplus.events.WebSocketMessage
  import org.polyfrost.polyplus.privacy.PrivacyConsent
+@@ -126,7 +125,7 @@ object PolyConnection {
+ 
+     fun sendMessage(message: String): Result<Unit> {
+         if (!PrivacyConsent.allowsOnlineServices()) {
+-            return Result.failure(IllegalStateException("PolyPlus online features are disabled"))
++            return Result.failure(IllegalStateException("Hippo Client online features are disabled"))
+         }
+ 
+         if (session == null) {
 @@ -318,7 +317,7 @@ object PolyConnection {
          disconnectNotified = true
          val reason = error?.message?.let { ": $it" } ?: "."
@@ -5791,6 +6362,59 @@ index f3d493a..fd62d26 100644
          }.onFailure { LOGGER.error("Failed to show disconnect notification", it) }
      }
  
+@@ -341,7 +340,7 @@ object PolyConnection {
+         if (!disconnectNotified) return
+         disconnectNotified = false
+         runCatching {
+-            Notifications.success("PolyPlus", "Reconnected to PolyPlus.")
++            Notifications.success("PolyPlus", "Reconnected to Hippo Client.")
+         }.onFailure { LOGGER.error("Failed to show reconnect notification", it) }
+     }
+ 
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/party/LeaderFollow.kt b/src/main/kotlin/org/polyfrost/polyplus/client/party/LeaderFollow.kt
+index c3f0cd6..2dda8c0 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/party/LeaderFollow.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/party/LeaderFollow.kt
+@@ -130,7 +130,7 @@ object LeaderFollow {
+                 LOGGER.error("Failed to look up session {} to join the party leader", current.sessionId, error)
+                 ClientPlatform.runOnMain {
+                     current.joining = false
+-                    SocialErrors.emit("Couldn't reach Poly+ to join ${current.name}'s world", error)
++                    SocialErrors.emit("Couldn't reach Hippo Client to join ${current.name}'s world", error)
+                 }
+                 return@launch
+             }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/privacy/PrivacyGate.kt b/src/main/kotlin/org/polyfrost/polyplus/client/privacy/PrivacyGate.kt
+index d1babc8..6e1a8c4 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/privacy/PrivacyGate.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/privacy/PrivacyGate.kt
+@@ -6,7 +6,7 @@ import org.polyfrost.polyplus.client.PolyPlusConfig
+ import org.polyfrost.polyplus.privacy.PrivacyConsent
+ 
+ class OnlineServicesDisabledException(url: String) : IllegalStateException(
+-    "PolyPlus online features are disabled (Terms of Service / Privacy Policy not accepted): $url",
++    "Hippo Client online features are disabled (Terms of Service / Privacy Policy not accepted): $url",
+ ) {
+     override fun fillInStackTrace(): Throwable = this
+ }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/social/DiscordLink.kt b/src/main/kotlin/org/polyfrost/polyplus/client/social/DiscordLink.kt
+index 9ca3255..356f48a 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/social/DiscordLink.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/social/DiscordLink.kt
+@@ -164,10 +164,10 @@ object DiscordLink {
+         LOGGER.warn(fallback, error)
+         if (error.signedOut()) _state.update { it.copy(unavailable = Unavailable.SignedOut) }
+         val message = when {
+-            error is OnlineServicesDisabledException -> "Online features are off. Turn them on under Privacy in the PolyPlus settings."
+-            error.signedOut() -> "$fallback. Couldn't sign in to PolyPlus."
++            error is OnlineServicesDisabledException -> "Online features are off. Turn them on under Privacy in the Hippo Client settings."
++            error.signedOut() -> "$fallback. Couldn't sign in to Hippo Client."
+             error is ClientRequestException && error.response.status == HttpStatusCode.TooManyRequests -> "$fallback. Try again in a moment."
+-            error is ServerResponseException -> "$fallback. The PolyPlus servers are having trouble."
++            error is ServerResponseException -> "$fallback. The Hippo Client servers are having trouble."
+             else -> "$fallback. Check your connection."
+         }
+         runCatching { Notifications.error("PolyPlus", message) }
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/status/StatusPage.kt b/src/main/kotlin/org/polyfrost/polyplus/client/status/StatusPage.kt
 deleted file mode 100644
 index ba87e75..0000000
@@ -5947,6 +6571,19 @@ index ba87e75..0000000
 -        runCatching(block).onFailure { LOGGER.debug("Could not show a status notification", it) }
 -    }
 -}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/utils/PlusRendererNatives.kt b/src/main/kotlin/org/polyfrost/polyplus/client/utils/PlusRendererNatives.kt
+index 0ff7bde..01d668c 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/utils/PlusRendererNatives.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/utils/PlusRendererNatives.kt
+@@ -28,7 +28,7 @@ object PlusRendererNatives {
+             true
+         } catch (e: LinkageError) {
+             LOGGER.warn(
+-                "PolyPlus cosmetics, emotes, pets and nameplates are off because the plusrenderer native library did not load: {}. " +
++                "Hippo Client cosmetics, emotes, pets and nameplates are off because the plusrenderer native library did not load: {}. " +
+                     "Classic capes still work. On Windows this is usually Smart App Control or an App Control policy blocking the DLL.",
+                 rootMessage(e),
+             )
 diff --git a/src/main/resources/assets/polyplus/brand/hippoclient.svg b/src/main/resources/assets/polyplus/brand/hippoclient.svg
 new file mode 100644
 index 0000000..0de41b3
