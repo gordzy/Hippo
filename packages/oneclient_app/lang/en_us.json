@@ -2132,6 +2132,8 @@
   "oneclient.onboarding.location.this_pc": "This PC",
   "oneclient.onboarding.location.title": "Where should Hippo Client live?",
   "oneclient.onboarding.location.your_folder": "Your folder",
+  "oneclient.onboarding.migration.custom.description": "Pick another game folder, like a custom Lunar directory. Worlds, settings, servers, packs and screenshots come over.",
+  "oneclient.onboarding.migration.custom.title": "Choose a folder",
   "oneclient.onboarding.migration.detected_versions": "Detected versions",
   "oneclient.onboarding.migration.import_files": "Import files",
   "oneclient.onboarding.migration.lunar.copy.description": "Copies your options (FOV, GUI scale, controls), server list, mod configs and worlds. Mods and account details stay behind.",

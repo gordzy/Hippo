@@ -135,7 +135,13 @@ impl Component for OnboardingSummary {
                         } else {
                             ImportTarget::Shared
                         };
-                        import_dispatch.import_launcher(detection.source, folder, target);
+                        // A folder picked by hand always takes the plain game-folder import
+                        let source = if std::path::Path::new(&folder).is_absolute() {
+                            MigrationSource::Vanilla
+                        } else {
+                            detection.source
+                        };
+                        import_dispatch.import_launcher(source, folder, target);
                     }
                     attempted.set(true);
                 }

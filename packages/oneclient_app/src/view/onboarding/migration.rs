@@ -107,6 +107,7 @@ impl Component for OnboardingMigration {
                 import_folder,
                 import_dedicated,
             ))
+            .child(custom_folder_card(chosen_folder.as_deref(), import_folder))
             .into_element();
 
         rect()
@@ -146,7 +147,7 @@ impl Component for OnboardingMigration {
             .child(migration_nav(bundles_loaded, move || {
                 categories.set(Some(migrated_categories(&detection.instances)));
 
-                let _ = RouterContext::get().replace(Route::OnboardingLanguage {});
+                let _ = RouterContext::get().replace(Route::OnboardingAccount {});
             }))
             .into_element()
     }
@@ -374,6 +375,33 @@ fn version_card(
 }
 
 /// A standalone import choice with no associated version (e.g. "Don't import")
+/// Any other folder, picked by hand, for setups the detection misses (a custom Lunar or
+/// launcher game directory). It's copied the careful way: game files only, never accounts.
+fn custom_folder_card(chosen: Option<&str>, mut import_folder: State<Option<String>>) -> Element {
+    let custom = chosen.filter(|folder| std::path::Path::new(folder).is_absolute());
+    let subtitle = custom.map_or_else(
+        || t("oneclient.onboarding.migration.custom.description").to_string(),
+        str::to_string,
+    );
+    import_choice_card(
+        t("oneclient.onboarding.migration.custom.title"),
+        &subtitle,
+        Some(IconType::FolderDownload),
+        custom.is_some(),
+        move |_| {
+            spawn(async move {
+                if let Some(handle) = rfd::AsyncFileDialog::new()
+                    .set_title(t("oneclient.onboarding.migration.custom.title"))
+                    .pick_folder()
+                    .await
+                {
+                    import_folder.set(Some(handle.path().display().to_string()));
+                }
+            });
+        },
+    )
+}
+
 fn import_choice_card(
     title: &str,
     subtitle: &str,

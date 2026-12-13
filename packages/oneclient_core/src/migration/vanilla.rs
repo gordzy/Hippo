@@ -24,8 +24,37 @@ const LUNAR_FILES: &[&str] = &[
     "optionsshaders.txt",
     "servers.dat",
 ];
-const LUNAR_DIRS: &[&str] = &["config", "saves"];
-const LUNAR_SKIP_SEARCH: &[&str] = &["assets", "cache", "jre", "libraries", "logs", "textures"];
+const LUNAR_DIRS: &[&str] = &[
+    "config",
+    "saves",
+    "resourcepacks",
+    "shaderpacks",
+    "screenshots",
+    "schematics",
+];
+const LUNAR_SKIP_SEARCH: &[&str] = &[
+    "assets",
+    "cache",
+    "jre",
+    "libraries",
+    "logs",
+    "textures",
+    // The launcher's own browser data, which sits beside the game files in AppData
+    "GPUPersistentCache",
+    "GrShaderCache",
+    "IndexedDB",
+    "Local Storage",
+    "Network",
+    "Partitions",
+    "Service Worker",
+    "sentry",
+    "jfr",
+    "saves",
+    "resourcepacks",
+    "screenshots",
+    "schematics",
+    "rewind",
+];
 const LUNAR_SEARCH_DEPTH: usize = 6;
 
 const IMPORT_EXCLUDE_TOP: &[&str] = &[
@@ -124,11 +153,22 @@ fn newest_options_dir(root: &Path) -> Option<PathBuf> {
 }
 
 fn lunar_game_dir() -> Option<PathBuf> {
-    let root = match std::env::var("LUNAR_CLIENT_DIR") {
-        Ok(dir) => PathBuf::from(dir),
-        Err(_) => directories::BaseDirs::new()?.home_dir().join(".lunarclient"),
-    };
-    newest_options_dir(&root)
+    if let Ok(dir) = std::env::var("LUNAR_CLIENT_DIR") {
+        return newest_options_dir(Path::new(&dir));
+    }
+    let dirs = directories::BaseDirs::new()?;
+    // Older Lunar kept the game in ~/.lunarclient, newer Lunar in AppData\Roaming\lunarclient
+    [
+        dirs.home_dir().join(".lunarclient"),
+        dirs.config_dir().join("lunarclient"),
+    ]
+    .iter()
+    .filter_map(|root| newest_options_dir(root))
+    .max_by_key(|dir| {
+        std::fs::metadata(dir.join("options.txt"))
+            .and_then(|meta| meta.modified())
+            .ok()
+    })
 }
 
 /// OneClient's own folder, as opposed to the pre-2.0 one `oneclient_v1` reads
@@ -273,14 +313,20 @@ pub async fn import_game_dir(
     folder_name: &str,
     target: ImportTarget,
 ) -> LauncherResult<()> {
-    let lunar = folder_name == LUNAR_INSTANCE_NAME;
+    // A folder picked by hand gets the careful copy Lunar gets: game files only, never accounts
+    let custom = Path::new(folder_name)
+        .is_absolute()
+        .then(|| PathBuf::from(folder_name))
+        .filter(|dir| dir.is_dir());
+    let lunar = folder_name == LUNAR_INSTANCE_NAME || custom.is_some();
     let oneclient = (folder_name == ONECLIENT_INSTANCE_NAME)
         .then(oneclient_root)
         .flatten();
-    let src = match folder_name {
-        ONECLIENT_INSTANCE_NAME => oneclient.as_deref().map(oneclient_game_dir),
-        LUNAR_INSTANCE_NAME => lunar_game_dir(),
-        _ => old_root(),
+    let src = match (&custom, folder_name) {
+        (Some(dir), _) => Some(newest_options_dir(dir).unwrap_or_else(|| dir.clone())),
+        (None, ONECLIENT_INSTANCE_NAME) => oneclient.as_deref().map(oneclient_game_dir),
+        (None, LUNAR_INSTANCE_NAME) => lunar_game_dir(),
+        (None, _) => old_root(),
     };
     let Some(src) = src else {
         return Ok(());

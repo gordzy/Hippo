@@ -108,6 +108,10 @@ pub async fn import_game_dir(
     folder_name: &str,
     target: ImportTarget,
 ) -> LauncherResult<()> {
+    // A folder the player picked by hand comes through as a full path, whatever was detected
+    if std::path::Path::new(folder_name).is_absolute() {
+        return vanilla::import_game_dir(state, folder_name, target).await;
+    }
     match source {
         MigrationSource::OneClientV1 => {
             oneclient_v1::import_game_dir(state, folder_name, target).await

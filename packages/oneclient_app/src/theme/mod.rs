@@ -479,11 +479,20 @@ pub fn pixel_icon_size(size: f32, cells: f32) -> f32 {
 
 pub fn wordmark(_width: f32, height: f32, color: Color) -> Element {
     // Drawn as text in both styles: logo.svg is the square hippo face, not a wide wordmark
+    // The Minecraft font only lines up when every font pixel lands on a whole screen pixel,
+    // otherwise letters drift up and down, so the pixel style snaps to its grid
+    let size = match colors::active_theme().pixel_font_size.filter(|step| *step > 0.) {
+        Some(step) => {
+            let scale = SCALE_FACTOR.get().max(1.);
+            (height * 0.83 * scale / step).round().max(1.) * step / scale
+        }
+        None => height * 0.83,
+    };
     label()
         .text("HIPPO CLIENT")
         .font_family(font())
         .font_weight(FontWeight::BOLD)
-        .font_size(text_size(height * 0.83))
+        .font_size(size)
         .color(color)
         .into_element()
 }

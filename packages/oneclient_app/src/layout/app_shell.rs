@@ -314,9 +314,12 @@ impl Component for AppHomeBackground {
 
         // Hippo: a plain backdrop for now, art behind Home can come back later
         let _ = (parallax_enabled, active_id);
+        // Absolute like the art it replaces, or it takes the whole height and pushes the page off screen
         rect()
             .width(Size::fill())
             .height(Size::fill())
+            .position(Position::new_absolute())
+            .interactive(false)
             .background(colors::page())
         .into_element()
     }

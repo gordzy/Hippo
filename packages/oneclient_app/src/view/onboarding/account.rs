@@ -43,7 +43,7 @@ impl Component for OnboardingAccount {
             onboarding_illustration(IconType::OnboardingAccount),
             content,
             onboarding_nav(
-                Some(Route::OnboardingLanguage {}),
+                Some(Route::OnboardingTerms {}),
                 Route::OnboardingBundlePicker {},
                 has_account,
             ),
