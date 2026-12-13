@@ -13,10 +13,10 @@ index 077ba56..2403b47 100644
                  "polycompose_version" to polycomposeVersion,
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt
 new file mode 100644
-index 0000000..b94178c
+index 0000000..d95fd10
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,83 @@
 +package org.polyfrost.polyplus.client
 +
 +import net.minecraft.client.Minecraft
@@ -43,6 +43,23 @@ index 0000000..b94178c
 +        applied = true
 +        runCatching { set(window.handle()) }
 +            .onFailure { LOGGER.warn("Could not set the Hippo Client window icon", it) }
++        runCatching { darkTitleBar(window.handle()) }
++            .onFailure { LOGGER.warn("Could not make the window title bar dark", it) }
++    }
++
++    private interface Dwm : com.sun.jna.Library {
++        fun DwmSetWindowAttribute(hwnd: com.sun.jna.Pointer, attribute: Int, value: com.sun.jna.ptr.IntByReference, size: Int): Int
++    }
++
++    /** Windows draws the title bar light unless asked; Hippo wants it black to match the launcher */
++    private fun darkTitleBar(handle: Long) {
++        if (!System.getProperty("os.name").orEmpty().startsWith("Windows")) return
++        val hwnd = com.sun.jna.Pointer(org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window(handle))
++        val dwm = com.sun.jna.Native.load("dwmapi", Dwm::class.java)
++        // 20 = DWMWA_USE_IMMERSIVE_DARK_MODE (Windows 10 and 11)
++        dwm.DwmSetWindowAttribute(hwnd, 20, com.sun.jna.ptr.IntByReference(1), 4)
++        // 35 = DWMWA_CAPTION_COLOR, a COLORREF (Windows 11 only, ignored elsewhere)
++        dwm.DwmSetWindowAttribute(hwnd, 35, com.sun.jna.ptr.IntByReference(0x000000), 4)
 +    }
 +
 +    private fun set(handle: Long) {
