@@ -17,6 +17,8 @@ use crate::theme::{colors, rounded, text_size};
 use crate::ui::border_all_color;
 use crate::view::onboarding::{onboarding_illustration, onboarding_page, step_heading};
 
+const HIPPO_NOTICE: &str = "**Hippo Client** is a free, unofficial Minecraft client made by popper. It's based on OneLauncher and PolyPlus by Polyfrost, under the GPL-3.0 licence.\n\nA few parts use other services, and their own terms apply to those parts:\n\n- Signing in uses Microsoft, through Polyfrost's sign-in app\n- Minecraft and its versions come from Mojang and Polyfrost\n- Mods download from Modrinth\n\nHippo Client isn't affiliated with Mojang, Microsoft, Polyfrost or Lunar Client.";
+
 #[derive(Clone, Copy, PartialEq)]
 enum LegalTab {
     Terms,
@@ -72,18 +74,12 @@ impl Component for OnboardingTerms {
             .unwrap_or_else(|| oneclient_common::constants::PRIVACY_URL.to_string());
 
         let privacy_body = document.as_ref().and_then(|doc| doc.privacy_body());
-        let tabs = privacy_body.is_some().then(|| tab_switcher(tab));
 
-        let body = if loading {
-            loading_body()
-        } else if let Some(document) = document.as_ref() {
-            match (*tab.read(), privacy_body) {
-                (LegalTab::Privacy, Some(privacy)) => markdown_body(privacy),
-                _ => markdown_body(&document.terms),
-            }
-        } else {
-            fallback_body(error.as_deref(), query)
-        };
+        // Hippo shows its own short notice instead of Polyfrost's terms, which cover
+        // Polyfrost's products rather than this client
+        let _ = (loading, privacy_body, error, query, &tab);
+        let body = markdown_body(HIPPO_NOTICE);
+        let tabs: Option<Element> = None;
 
         let content = rect()
             .vertical()
@@ -103,14 +99,14 @@ impl Component for OnboardingTerms {
             ))
             .maybe_child(tabs)
             .child(body)
-            .child(link_row(terms_url, privacy_url))
             .into_element();
 
         let accept_dispatch = dispatch.clone();
         let accept_next = next.clone();
+        let _ = (terms_url, privacy_url);
         let nav = terms_nav(
             back,
-            !loading,
+            true,
             move || {
                 accept_dispatch.accept_tos(terms_version, privacy_version);
                 let _ = RouterContext::get().replace(accept_next.clone());
@@ -302,14 +298,16 @@ fn terms_nav(
                 .text(t("oneclient.common.back"))
                 .into_element()
         }))
-        .child(
+        // Nothing to decline in Hippo's notice
+        .maybe_child(false.then(|| {
             Button::new()
                 .secondary()
                 .width(Size::px(140.))
                 .on_press(move |_| on_decline())
                 .text(t("oneclient.onboarding.terms.decline"))
-                .child(Icon::new(IconType::X).size(16.)),
-        )
+                .child(Icon::new(IconType::X).size(16.))
+                .into_element()
+        }))
         .child(
             Button::new()
                 .primary()

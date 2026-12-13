@@ -103,8 +103,9 @@ impl Component for Startup {
                 .map(|doc| doc.privacy_version())
                 .unwrap_or(1);
 
-            let stale = settings.settings.accepted_tos_version < required_terms
-                || settings.settings.accepted_privacy_version < required_privacy;
+            // Hippo's notice doesn't change when Polyfrost updates its terms, so it never comes back
+            let _ = (required_terms, required_privacy);
+            let stale = false;
 
             let destination = if !settings.settings.seen_onboarding {
                 Route::OnboardingWelcome {}
