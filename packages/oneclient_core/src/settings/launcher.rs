@@ -155,7 +155,7 @@ impl Default for LauncherSettings {
             dynamic_background_enabled: false,
             start_maximized: false,
             window_frame_fix: None,
-            animations_enabled: false,
+            animations_enabled: true,
             theme: "minecraft-dark".to_string(),
             accent_color: None,
             language: None,

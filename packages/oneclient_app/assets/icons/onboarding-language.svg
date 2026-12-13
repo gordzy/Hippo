@@ -24,17 +24,17 @@
 <feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_17_2767" result="shape"/>
 </filter>
 <linearGradient id="paint0_linear_17_2767" x1="63.244" y1="2.78205e-06" x2="195.749" y2="233.109" gradientUnits="userSpaceOnUse">
-<stop stop-color="#8E7289"/>
-<stop offset="0.481" stop-color="#6B5260"/>
-<stop offset="1" stop-color="#4C3A48"/>
+<stop stop-color="#7A7A7A"/>
+<stop offset="0.481" stop-color="#585858"/>
+<stop offset="1" stop-color="#3F3F3F"/>
 </linearGradient>
 <linearGradient id="paint1_linear_17_2767" x1="102.401" y1="-12.4321" x2="134.26" y2="220.105" gradientUnits="userSpaceOnUse">
-<stop stop-color="#F6EEF3"/>
-<stop offset="1" stop-color="#E6D5DF"/>
+<stop stop-color="#F0F0F0"/>
+<stop offset="1" stop-color="#D9D9D9"/>
 </linearGradient>
 <linearGradient id="paint2_linear_17_2767" x1="190.608" y1="102.082" x2="254.16" y2="268.997" gradientUnits="userSpaceOnUse">
-<stop stop-color="#ECCCDE"/>
-<stop offset="1" stop-color="#C9A0B8"/>
+<stop stop-color="#D4D4D4"/>
+<stop offset="1" stop-color="#AAAAAA"/>
 </linearGradient>
 <clipPath id="clip0_17_2767">
 <rect width="311" height="269" fill="white"/>

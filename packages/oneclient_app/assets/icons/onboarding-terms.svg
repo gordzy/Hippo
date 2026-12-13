@@ -9,8 +9,8 @@
 <circle cx="224" cy="196" r="61.25" stroke="white" stroke-opacity="0.1" stroke-width="1.5"/>
 <path d="M196 197L215 216L252 178" stroke="white" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
 <defs>
-<linearGradient id="terms_back" x1="110" y1="4" x2="190" y2="216" gradientUnits="userSpaceOnUse"><stop stop-color="#F6EEF3"/><stop offset="1" stop-color="#E6D5DF"/></linearGradient>
-<linearGradient id="terms_tile" x1="40" y1="30" x2="190" y2="250" gradientUnits="userSpaceOnUse"><stop stop-color="#8E7289"/><stop offset="0.637" stop-color="#6B5260"/><stop offset="1" stop-color="#4C3A48"/></linearGradient>
-<linearGradient id="terms_badge" x1="170" y1="134" x2="280" y2="258" gradientUnits="userSpaceOnUse"><stop stop-color="#ECCCDE"/><stop offset="1" stop-color="#C9A0B8"/></linearGradient>
+<linearGradient id="terms_back" x1="110" y1="4" x2="190" y2="216" gradientUnits="userSpaceOnUse"><stop stop-color="#F0F0F0"/><stop offset="1" stop-color="#D9D9D9"/></linearGradient>
+<linearGradient id="terms_tile" x1="40" y1="30" x2="190" y2="250" gradientUnits="userSpaceOnUse"><stop stop-color="#7A7A7A"/><stop offset="0.637" stop-color="#585858"/><stop offset="1" stop-color="#3F3F3F"/></linearGradient>
+<linearGradient id="terms_badge" x1="170" y1="134" x2="280" y2="258" gradientUnits="userSpaceOnUse"><stop stop-color="#D4D4D4"/><stop offset="1" stop-color="#AAAAAA"/></linearGradient>
 </defs>
 </svg>
