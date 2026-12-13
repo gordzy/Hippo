@@ -110,7 +110,17 @@ async fn install_one(
         )
         .await
         {
-            Ok(install) => install.result.map(|_| ()),
+            Ok(install) => {
+                // The normal path leaves its progress card for the app to close when it
+                // reports the result; nobody reports this one, so close it here
+                if let Some(session_id) = install.session_id {
+                    state
+                        .services
+                        .events
+                        .emit(oneclient_events::GroupedProgressEvent::End { session_id });
+                }
+                install.result.map(|_| ())
+            }
             Err(_) => anyhow::bail!("install was blocked"),
         };
     }

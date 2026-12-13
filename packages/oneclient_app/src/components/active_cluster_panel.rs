@@ -132,6 +132,7 @@ impl Component for ActiveClusterPanel {
             )
             .child(
                 label()
+                    .width(Size::fill())
                     .text(title)
                     .max_lines(1)
                     .text_overflow(TextOverflow::Ellipsis)
@@ -143,6 +144,7 @@ impl Component for ActiveClusterPanel {
             )
             .child(
                 label()
+                    .width(Size::fill())
                     .text(subtitle)
                     .text_align(TextAlign::Center)
                     .font_size(text_size(14.))
