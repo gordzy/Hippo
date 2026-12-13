@@ -161,6 +161,22 @@ Section "-OneClientWaitForExit"
   ${EndIf}
 SectionEnd
 
+Section "-HippoReplaceOldVersion"
+  ; A Hippo Client left running keeps its files locked, so installing over it
+  ; silently changed nothing. Close it, then clear out the old program files
+  ; (never the instances, worlds or settings, which live in AppData) so the new
+  ; version always lands cleanly.
+  nsis_tauri_utils::FindProcess "${MAINBINARYNAME}.exe"
+  Pop $R0
+  ${If} $R0 = 0
+    nsis_tauri_utils::KillProcess "${MAINBINARYNAME}.exe"
+    Pop $R0
+    Sleep 1000
+  ${EndIf}
+  Delete "$INSTDIR\\${MAINBINARYNAME}.exe"
+  RMDir /r "$INSTDIR\\resources"
+SectionEnd
+
 Section "-OneClientTauriMigration"
   ; Stale Tauri root start-menu shortcut (this build only writes the sub-folder one).
   Delete "$SMPROGRAMS\\${PRODUCTNAME}.lnk"
