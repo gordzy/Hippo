@@ -1260,10 +1260,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..037526e 100644
+index 2f844b9..15eaf26 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,495 @@
+@@ -1,354 +1,511 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -1731,6 +1731,7 @@ index 2f844b9..037526e 100644
 +        )
 +    }
 +
++    @OptIn(org.polyfrost.design.ui.ExperimentalDesignUiApi::class)
 +    private fun applyHippoMenuLook() {
 +        val oc = org.polyfrost.oneconfig.internal.OneConfigConfig::class.java
 +        val themes = org.polyfrost.oneconfig.internal.ThemeConfig::class.java
@@ -1768,6 +1769,21 @@ index 2f844b9..037526e 100644
 +        }
 +        runCatching { org.polyfrost.oneconfig.internal.OneConfigConfig.INSTANCE?.save() }
 +        runCatching { org.polyfrost.oneconfig.internal.ThemeConfig.INSTANCE?.save() }
++
++        // Once: Hippo's pixel look (square controls and the pixel font), matching the launcher's Pixel style
++        val pixelMarker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-pixel-style-1")
++        if (!java.nio.file.Files.exists(pixelMarker)) {
++            runCatching {
++                val pixel = org.polyfrost.design.ui.theme.PolyTheme.builtIn()
++                    .firstOrNull { it.style == org.polyfrost.design.ui.theme.ThemeStyle.Pixel && !it.isLight }
++                    ?: org.polyfrost.design.ui.theme.PolyTheme.builtIn().firstOrNull { it.style == org.polyfrost.design.ui.theme.ThemeStyle.Pixel }
++                (pixel as? org.polyfrost.design.ui.internal.themes.UITheme)?.let { org.polyfrost.oneconfig.internal.ui.themes.ThemeRegistry.activate(it) }
++            }.onFailure { LOGGER.warn("Couldn't switch to the pixel style", it) }
++            hippoSet(org.polyfrost.oneconfig.internal.ThemeConfig::class.java, "accentColor", org.polyfrost.compose.render.PolyColor(0xFF2FB35A.toInt()))
++            runCatching { org.polyfrost.oneconfig.internal.ThemeConfig.INSTANCE?.save() }
++            java.nio.file.Files.createDirectories(pixelMarker.parent)
++            java.nio.file.Files.writeString(pixelMarker, "")
++        }
 +
 +        // Once: the RAM advice popup is off for Hippo, including configs saved before 1.0.5
 +        val ramMarker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-ram-advice-off-1")
@@ -2771,7 +2787,7 @@ index 0000000..91832cf
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..4e4e4d0
+index 0000000..7efd4e7
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 @@ -0,0 +1,222 @@
@@ -2875,7 +2891,7 @@ index 0000000..4e4e4d0
 +        save()
 +    }
 +
-+    fun setStyle(value: Int) {
++    fun chooseStyle(value: Int) {
 +        style = value.coerceIn(0, 5)
 +        save()
 +    }
@@ -4061,7 +4077,7 @@ index 7aed22e..b80f8ea 100644
      @JvmStatic
      fun switchToPolyPlusMenu() = switchTo(MainMenuChoice.POLYPLUS)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
-index e940642..5044b59 100644
+index e940642..30dfcc1 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 @@ -16,6 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
@@ -4078,7 +4094,7 @@ index e940642..5044b59 100644
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.collectAsState
  import androidx.compose.runtime.getValue
-@@ -161,7 +168,24 @@ internal fun MenuPlayerPreview(modifier: Modifier) {
+@@ -161,7 +168,27 @@ internal fun MenuPlayerPreview(modifier: Modifier) {
              verticalAnchor = 1.0f,
              initialYaw = MENU_PREVIEW_YAW,
              live = true,
@@ -4096,15 +4112,18 @@ index e940642..5044b59 100644
 +        PlayerPreview(
 +            Modifier.fillMaxWidth().height(400.dp),
 +            source = PlayerPreviewSource.LocalLive,
-+            modelScale = 0.62f,
-+            verticalAnchor = 0.98f,
-+            initialYaw = MENU_PREVIEW_YAW,
++            // The model is centred on the anchor and stands 1.8 x scale x height tall, so 0.42 leaves room
++            // above the head and below the feet
++            modelScale = 0.42f,
++            verticalAnchor = 0.5f,
++            // A three-quarter view from the front, slowly turning to show the cape; drag to turn it
++            initialYaw = MENU_PREVIEW_YAW - 180f,
 +            live = true,
-+            autoSpin = false,
++            autoSpin = true,
          )
      }
  }
-@@ -331,19 +355,72 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
+@@ -331,19 +358,72 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
  @Composable
  internal fun Modifier.menuButtonFrost(): Modifier = sceneFrost(ButtonDefaults.shape)
  
@@ -4186,7 +4205,7 @@ index e940642..5044b59 100644
          if (badge != null) {
              StatusDot(BadgeTone.Accent, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), size = 8.dp)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..5615dea 100644
+index e30762d..691a307 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -2,6 +2,9 @@
@@ -4443,7 +4462,7 @@ index e30762d..5615dea 100644
          ) {
 -            Icon(ASSETS + "footer-logo.svg", PolyTheme.current.onMedia, Modifier.size(25.dp))
 -            FooterBrandText(platformLabel(), secondary = PolyTheme.current.onMedia.copy(alpha = FOOTER_MUTED_ALPHA))
-+            Text("Hippo Client  " + platformLabel(), color = PolyTheme.current.onMedia, style = PolyTheme.current.typography.label)
++            Text("Hippo Client " + platformLabel().removePrefix("Fabric").trim(), color = PolyTheme.current.onMedia, style = PolyTheme.current.typography.label)
          }
          CopyrightText(
              screen,
@@ -4483,7 +4502,61 @@ index e30762d..5615dea 100644
          hover.interactionSource,
          contentDescription = "Accounts, $name",
          leading = {
-@@ -895,3 +915,219 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
+@@ -845,24 +865,37 @@ private fun MenuIconButton(
+     tooltipPlacement: TooltipPlacement = TooltipPlacement.BelowEnd,
+     onClick: () -> Unit = {},
+ ) {
+-    val theme = PolyTheme.current
++    // Hippo: a flat square like the title buttons, with the same hover
+     val source = remember { MutableInteractionSource() }
+     val hovered by source.collectIsHoveredAsState()
+-    val dangerTint by animateColorAsState(if (danger && hovered) SocialDangerText else theme.textColor, menuFade())
+-    IconButton(
+-        label,
+-        onClick,
+-        modifier.sceneBlur(theme.buttonShape),
+-        style = IconButtonStyle.Framed,
+-        size = ControlSize.ExtraLarge,
+-        tooltip = tooltip,
+-        tooltipPlacement = tooltipPlacement,
+-        interactionSource = source,
+-        shape = theme.buttonShape,
+-        restTint = theme.textColor,
+-        glass = false,
+-    ) { tint ->
+-        Icon(icon, if (danger) dangerTint else tint, Modifier.size(18.dp))
++    val fill by animateColorAsState(if (hovered) Color(0x99787878) else Color(0x66000000), tween(180))
++    val edge by animateColorAsState(if (hovered) Color(0x80FFFFFF) else Color(0x1AFFFFFF), tween(180))
++    val tint by animateColorAsState(
++        when {
++            hovered && danger -> Color(0xFFFF5555)
++            hovered -> Color(0xFFFFFF55)
++            else -> Color.White
++        },
++        tween(180),
++    )
++    @Suppress("UNUSED_VARIABLE") val unused = tooltip to tooltipPlacement
++    Box(
++        modifier
++            .size(44.dp)
++            .drawBehind {
++                drawRect(fill)
++                val line = 1.dp.toPx()
++                drawRect(edge, androidx.compose.ui.geometry.Offset.Zero, Size(size.width, line))
++                drawRect(edge, androidx.compose.ui.geometry.Offset(0f, size.height - line), Size(size.width, line))
++                drawRect(edge, androidx.compose.ui.geometry.Offset.Zero, Size(line, size.height))
++                drawRect(edge, androidx.compose.ui.geometry.Offset(size.width - line, 0f), Size(line, size.height))
++            }
++            .hoverable(source)
++            .clickable(interactionSource = source, indication = null, onClick = onClick),
++        contentAlignment = Alignment.Center,
++    ) {
++        Icon(icon, Color(0xCC000000), Modifier.size(18.dp).offset(x = 1.dp, y = 1.dp))
++        Icon(icon, tint, Modifier.size(18.dp))
+     }
+ }
+ 
+@@ -895,3 +928,219 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
      else runCatching { PolyBitmap.decode(Base64.getDecoder().decode(icon))!!.asComposeImageBitmap() }.getOrNull()
  }
  *///?}
@@ -8837,6 +8910,27 @@ index 2355928..802650d 100644
          listOf(
              "Check that your internet connection is working",
              "Allow Minecraft through your firewall, antivirus, proxy, VPN, and hosts file rules",
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/engine/EngineNameplateDrawSource.kt b/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/engine/EngineNameplateDrawSource.kt
+index f17a075..32218c0 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/engine/EngineNameplateDrawSource.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/engine/EngineNameplateDrawSource.kt
+@@ -60,6 +60,7 @@ object EngineNameplateDrawSource : NameplateDrawSource, NameplateBundleListener
+     private const val BADGE_DECORATION_LAYER = Nameplates.BAND_BADGE or (1 shl 8)
+     private const val BADGE_ART_LAYER = Nameplates.BAND_BADGE or (2 shl 8)
+     private const val BADGE_ART_TONE = 0xD6
++    private const val HIPPO_BADGE_SHADOW = 0x3F3F3F
+     private const val CHANNEL_MAX = 255
+     private const val MAX_FALLBACKS = 64
+     private const val FALLBACKS_PER_FRAME = 8
+@@ -715,6 +716,8 @@ object EngineNameplateDrawSource : NameplateDrawSource, NameplateBundleListener
+             }
+             Nameplates.DECORATION_SHADOW ->
+                 image(list, x + 1, y + 1, NameplateBadgeArt.SIZE, alpha or brighten(decoration and RGB), BADGE_DECORATION_LAYER, art)
++            // Hippo: a dark drop shadow like the name text's, so the white hippo reads on any background
++            else -> image(list, x + 1, y + 1, NameplateBadgeArt.SIZE, alpha or HIPPO_BADGE_SHADOW, BADGE_DECORATION_LAYER, art)
+         }
+         val rgb = if (tint == 0) RGB else brighten(tint and RGB)
+         image(list, x, y, NameplateBadgeArt.SIZE, alpha or rgb, BADGE_ART_LAYER, art)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/material/NameplateMaterialBackend.kt b/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/material/NameplateMaterialBackend.kt
 index ae968b0..38355b4 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/material/NameplateMaterialBackend.kt
@@ -9709,6 +9803,23 @@ z)UjRf@nXOy^ZTTr&ImqaAsqsrVMT#o8N@bA9}x(o=*QxM%6A;w?ITh<NS#l2h;?GG
 zMuY$w5@Z?&+`@_iUlN*)v4%!~2p*`3D(D_>3LkuIhw~mgC1$AG<qG2B4QlrdOd$k+
 ziWLR=Q;_Gj`v^cCqDgSEQr;y$ODC6?9^2EH9R_NQo-8hx-{Z^0>!MDyQ|~jwHWZ_f
 zg7>G4?yV}Zo!5&^;u(1-&B}h9kF6Q#`uhG0nw^&^k!S0b00000NkvXXu0mjf7HwQG
+
+diff --git a/src/main/resources/assets/polyplus/textures/nameplate/badge.png b/src/main/resources/assets/polyplus/textures/nameplate/badge.png
+index df0c6a6f7bdae95aa1314e72707241e463a9f6b7..84a79aad9f43c438f1496603803bda63e610036d 100644
+GIT binary patch
+delta 180
+zcmV;l089Um0>uH48Gi-<0047(dh`GQ0E|gQK~#8N?Ud09fFKM-TlD|GyfBz7OPkSE
+zh<jdq(A;TUw=9GZ@<&uv(|_68VnsC|Qam9of$|a&={j$;zPnr)HSeV+aS}ikzr%!b
+z21XY50X+mp7x%zkK@<vX(N=wlf09svr@@tgWgt>K3q%hi$Sob1B~i_Q3Hc#aN|t+X
+i1{y2_QKkzJGMyc~C^RA->m_Ia0000<MNUMnLSTZ3T|~VA
+
+delta 254
+zcmV<a00IBS0gnQZ8Gi%-007x@vVQ;o0M<!FK~#90tyNnNfFKOp8c*Z>&%$*u#1Qr*
+z5ZH&t(X|~fnOv0mzh5S*m55pAbUbl!7HwRUV5dAnVYl2OL5G1%Uw3LJZ=i9>L0RtK
+zdO$qv*V|_VK}q!6HtNsJ1J?BOEL;5nlge#7OWlFyY?oW(gLgs`abzp*+ft+ib+V+M
+zglF)Tz*+f?7LF&eoG)WJ+ekFI3pzzFk8p_kiVs(ug|@BZSB@vIS0NtsYT1#8WZQ{e
+zf!)Hy0Zr~*|0U75=3r+YBvLt8qtGbxcW#5Te}tF#0DQVv;v2R!jsO4v07*qoM6N<$
+Ef|^)&xBvhE
 
 diff --git a/src/main/resources/fabric.mod.json b/src/main/resources/fabric.mod.json
 index 7e81f14..61d27fd 100644
