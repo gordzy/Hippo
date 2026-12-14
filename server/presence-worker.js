@@ -39,7 +39,7 @@ export default {
       if (url.pathname === "/cape/settings" && request.method === "POST") return await settings(request, env);
       return text("Hippo Client presence", 404);
     } catch (e) {
-      return text("server error", 500);
+      return text("server error: " + e.message, 500);
     }
   },
 };
@@ -125,8 +125,11 @@ async function verify(request) {
   if (!/^[A-Za-z0-9_]{1,16}$/.test(name) || !/^-?[0-9a-f]{1,40}$/i.test(serverId)) return null;
   const response = await fetch(
     "https://sessionserver.mojang.com/session/minecraft/hasJoined?username=" + name + "&serverId=" + serverId,
+    { headers: { "User-Agent": "HippoClient/1.0.3" } },
   );
-  if (response.status !== 200) return null;
+  // Mojang answers Cloudflare's servers with 403, so this check can't work from here; see the
+  // signature check planned to replace it
+  if (response.status !== 200) throw new Error("mojang " + response.status);
   const profile = await response.json();
   const raw = String(profile.id || "").toLowerCase();
   if (!/^[0-9a-f]{32}$/.test(raw)) return null;
