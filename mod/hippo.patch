@@ -21,6 +21,73 @@ index 077ba56..af94490 100644
                  "minor_mc_version" to minecraftPredicate,
                  "oneconfig_version" to oneconfigVersion,
                  "polycompose_version" to polycomposeVersion,
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInventoryBackground.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInventoryBackground.java
+new file mode 100644
+index 0000000..64c6a0f
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInventoryBackground.java
+@@ -0,0 +1,61 @@
++package org.polyfrost.polyplus.mixin.client;
++
++//? if > 1.8.9 {
++import net.minecraft.client.gui.screens.Screen;
++import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
++import org.polyfrost.polyplus.client.PolyPlusConfig;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++
++//? if >= 26.1 {
++import net.minecraft.client.gui.GuiGraphicsExtractor;
++//?} else {
++/*import net.minecraft.client.gui.GuiGraphics;
++*///?}
++
++/** Hippo Client: inventories and containers open over the game without darkening or blurring it, unless switched on */
++@Mixin(Screen.class)
++public class MixinInventoryBackground {
++    @Inject(
++        //? if >= 26.1 {
++        method = "extractTransparentBackground",
++        //?} else {
++        /*method = "renderTransparentBackground",
++        *///?}
++        at = @At("HEAD"), cancellable = true, require = 0
++    )
++    private void hippo$noDim(
++        //? if >= 26.1 {
++        GuiGraphicsExtractor graphics,
++        //?} else {
++        /*GuiGraphics graphics,
++        *///?}
++        CallbackInfo ci
++    ) {
++        if (!PolyPlusConfig.getDimInventoryBackground() && (Object) this instanceof AbstractContainerScreen<?>) ci.cancel();
++    }
++
++    @Inject(
++        //? if >= 26.1 {
++        method = "extractBlurredBackground",
++        //?} else {
++        /*method = "renderBlurredBackground",
++        *///?}
++        at = @At("HEAD"), cancellable = true, require = 0
++    )
++    private void hippo$noBlur(
++        //? if >= 26.1 {
++        GuiGraphicsExtractor graphics,
++        //?} else {
++        /*GuiGraphics graphics,
++        *///?}
++        CallbackInfo ci
++    ) {
++        if (!PolyPlusConfig.getDimInventoryBackground() && (Object) this instanceof AbstractContainerScreen<?>) ci.cancel();
++    }
++}
++//?} else {
++/*public class MixinInventoryBackground {}
++*///?}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinServerSelectionList.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinServerSelectionList.java
 index f3aebce..fac2d85 100644
 --- a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinServerSelectionList.java
@@ -809,10 +876,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..7b85294 100644
+index 2f844b9..767b314 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,453 @@
+@@ -1,354 +1,483 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -1263,28 +1330,58 @@ index 2f844b9..7b85294 100644
 +    // click instead of OneConfig's menu sounds. Applied once per install; players can change any
 +    // of it afterwards in OneConfig's settings.
 +    @OptIn(org.polyfrost.design.ui.ExperimentalDesignUiApi::class)
++    /**
++     * Hippo's look for the mods menu. OneConfig loads its own settings files after we start,
++     * so this waits until both are loaded (first game tick), or they'd overwrite our values.
++     * Sounds are set every launch: Hippo uses Minecraft's click, nothing else.
++     */
 +    private fun hippoMenuLook() {
-+        val marker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-menu-look-1")
-+        if (java.nio.file.Files.exists(marker)) return
++        var done = false
++        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(
++            net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.EndTick {
++                if (done) return@EndTick
++                if (org.polyfrost.oneconfig.internal.OneConfigConfig.INSTANCE == null || org.polyfrost.oneconfig.internal.ThemeConfig.INSTANCE == null) return@EndTick
++                done = true
++                runCatching { applyHippoMenuLook() }.onFailure { LOGGER.warn("Couldn't apply Hippo's menu look", it) }
++            },
++        )
++    }
++
++    private fun applyHippoMenuLook() {
 +        val oc = org.polyfrost.oneconfig.internal.OneConfigConfig::class.java
 +        val themes = org.polyfrost.oneconfig.internal.ThemeConfig::class.java
++        // Every launch: no welcome message, no OneConfig sounds, Minecraft's click only, instant menus
 +        hippoSet(oc, "showFirstLaunchMessage", false)
++        hippoSet(oc, "enableUISounds", true)
 +        hippoSet(oc, "enableUIMenuSounds", false)
 +        hippoSet(oc, "enableUISliderSounds", false)
++        hippoSet(oc, "enableHudEditorSounds", false)
 +        hippoSet(oc, "enableUIAmbience", false)
 +        hippoSet(oc, "enableUIMusicDucking", false)
 +        hippoSet(oc, "enableUIClickSounds", true)
-+        runCatching { org.polyfrost.oneconfig.internal.OneConfigConfig.INSTANCE?.save() }
++        hippoSet(oc, "hudEditorTourSeen", true)
 +        runCatching { org.polyfrost.oneconfig.internal.ThemeConfig.selectSoundTheme(org.polyfrost.oneconfig.internal.ThemeConfig.SOUND_THEME_MINECRAFT) }
-+        hippoSet(themes, "uiScale", 85f)
-+        hippoSet(themes, "pageOpacity", 62f)
-+        hippoSet(themes, "sidebarOpacity", 55f)
-+        hippoSet(themes, "glowOpacity", 0f)
-+        hippoSet(themes, "accentColor", org.polyfrost.compose.render.PolyColor(0xFF2FB35A.toInt()))
-+        runCatching { org.polyfrost.oneconfig.internal.ui.themes.ThemeRegistry.activate(org.polyfrost.design.ui.internal.themes.PolyfrostedDark) }
++        hippoSet(themes, "guiOpenAnimation", false)
++        hippoSet(themes, "guiClosingAnimation", false)
++        hippoSet(themes, "showPageAnimations", false)
++        hippoSet(themes, "showOpeningPageAnimation", false)
++        runCatching { org.polyfrost.oneconfig.internal.ui.sound.UiSounds.refreshAmbience() }
++
++        // Once: Hippo's starting look, which players can change afterwards
++        val marker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-menu-look-2")
++        if (!java.nio.file.Files.exists(marker)) {
++            hippoSet(themes, "uiScale", 85f)
++            hippoSet(themes, "pageOpacity", 62f)
++            hippoSet(themes, "sidebarOpacity", 55f)
++            hippoSet(themes, "glowOpacity", 0f)
++            hippoSet(themes, "enableBackgroundBlur", false)
++            hippoSet(themes, "accentColor", org.polyfrost.compose.render.PolyColor(0xFF2FB35A.toInt()))
++            runCatching { org.polyfrost.oneconfig.internal.ui.themes.ThemeRegistry.activate(org.polyfrost.design.ui.internal.themes.PolyfrostedDark) }
++            java.nio.file.Files.createDirectories(marker.parent)
++            java.nio.file.Files.writeString(marker, "")
++        }
++        runCatching { org.polyfrost.oneconfig.internal.OneConfigConfig.INSTANCE?.save() }
 +        runCatching { org.polyfrost.oneconfig.internal.ThemeConfig.INSTANCE?.save() }
-+        java.nio.file.Files.createDirectories(marker.parent)
-+        java.nio.file.Files.writeString(marker, "")
 +    }
 +
 +    /** Sets one of OneConfig's settings both live and in its saved file */
@@ -1652,7 +1749,7 @@ index d669db0..a809d03 100644
                      )
                  } else {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-index 6e29458..3559aa2 100644
+index 6e29458..0cc33c2 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 @@ -7,6 +7,7 @@ import org.polyfrost.oneconfig.api.config.v1.Config
@@ -1724,7 +1821,7 @@ index 6e29458..3559aa2 100644
      )
      var oneConfigSection = true
  
-@@ -146,18 +151,49 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -146,18 +151,56 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @JvmStatic @Include
      var hudFirstAsked = false
  
@@ -1767,9 +1864,16 @@ index 6e29458..3559aa2 100644
 +        description = "Which cape you see on players who have both a Hippo cape and another cape.",
 +        options = ["Hippo capes first", "Minecraft capes first"],
 +        subcategory = "Capes",
++    )
++    var capePriority = 0
++
++    @JvmStatic
++    @Switch(
++        title = "Darken behind inventories",
++        description = "Darken and blur the game behind your inventory, chests and other containers, like vanilla Minecraft does.",
      )
 -    var watermarkEnabled = false
-+    var capePriority = 0
++    var dimInventoryBackground = false
  
      @JvmStatic
      @Switch(
@@ -1780,7 +1884,7 @@ index 6e29458..3559aa2 100644
          subcategory = "Watermark",
      )
      var oneClientWindowTitle = true
-@@ -313,8 +349,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -313,8 +356,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
  
      @JvmStatic
      @Switch(
@@ -1791,7 +1895,7 @@ index 6e29458..3559aa2 100644
      )
      var showPolyPlusIndicator = true
  
-@@ -373,7 +409,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -373,7 +416,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          category = "Multiplayer",
          subcategory = "Voice",
      )
@@ -1800,7 +1904,7 @@ index 6e29458..3559aa2 100644
          PartyVoice.onPushToTalk(state)
          true
      }
-@@ -614,9 +650,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -614,9 +657,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Socials Menu",
          subcategory = "Keybinds",
@@ -1812,7 +1916,7 @@ index 6e29458..3559aa2 100644
          if (state) {
              SocialOverlay.toggle()
          }
-@@ -626,7 +662,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -626,7 +669,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Emote Wheel",
          subcategory = "Keybinds",
@@ -1821,7 +1925,7 @@ index 6e29458..3559aa2 100644
      )
      var emoteWheelKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          EmoteWheelKeybind.onKeybindState(state)
-@@ -648,7 +684,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -648,7 +691,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Join a duo emote someone asked you to do",
      )
@@ -1830,7 +1934,7 @@ index 6e29458..3559aa2 100644
          DuoEmotes.onAcceptKey(state)
          true
      }
-@@ -658,7 +694,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -658,7 +701,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Say no to a duo emote someone asked you to do",
      )
@@ -1839,7 +1943,7 @@ index 6e29458..3559aa2 100644
          DuoEmotes.onDeclineKey(state)
          true
      }
-@@ -666,7 +702,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -666,7 +709,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Open Wardrobe",
          subcategory = "Keybinds",
@@ -1848,7 +1952,7 @@ index 6e29458..3559aa2 100644
      )
      var wardrobeKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          if (state) {
-@@ -716,12 +752,12 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -716,12 +759,12 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Tap to ping what you're looking at. Hold to choose a ping.",
      )
@@ -2396,10 +2500,10 @@ index d18401c..bb7e0d1 100644
                  alternative = alternative,
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/features/HippoHudDefaults.kt b/src/main/kotlin/org/polyfrost/polyplus/client/features/HippoHudDefaults.kt
 new file mode 100644
-index 0000000..cbec80c
+index 0000000..c2591ca
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/features/HippoHudDefaults.kt
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,52 @@
 +package org.polyfrost.polyplus.client.features
 +
 +import org.apache.logging.log4j.LogManager
@@ -2431,7 +2535,8 @@ index 0000000..cbec80c
 +        val before = styled.size
 +
 +        for (hud in HudManager.providers() + HudManager.instances()) {
-+            val id = hud.configId ?: continue
++            // "2:" marks HUDs styled since the background was also switched off
++            val id = "2:" + (hud.configId ?: continue)
 +            if (!styled.add(id)) continue
 +            style(hud)
 +        }
@@ -2447,6 +2552,7 @@ index 0000000..cbec80c
 +            hud.showShadow = true
 +            hud.shadowColor = SHADOW_COLOR
 +            hud.bgRadius = 0f
++            hud.showBackground = false
 +        }.onFailure { logger.warn("could not style HUD ${hud.configId}", it) }
 +    }
 +}
@@ -7740,6 +7846,31 @@ index 0000000..0de41b3
 @@ -0,0 +1 @@
 +<svg width="168" height="18" viewBox="0 0 168 18" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges"><path fill="#FFFFFF" d="M20 0h1v1h-1zM22 0h1v1h-1zM20 1h3v1h-3zM6 2h4v1h-4zM18 2h6v1h-6zM36 2h2v1h-2zM44 2h2v1h-2zM48 2h6v1h-6zM56 2h8v1h-8zM68 2h8v1h-8zM82 2h6v1h-6zM102 2h6v1h-6zM112 2h2v1h-2zM124 2h6v1h-6zM132 2h10v1h-10zM144 2h2v1h-2zM152 2h2v1h-2zM156 2h10v1h-10zM3 3h22v1h-22zM36 3h2v1h-2zM44 3h2v1h-2zM48 3h6v1h-6zM56 3h8v1h-8zM68 3h8v1h-8zM82 3h6v1h-6zM102 3h6v1h-6zM112 3h2v1h-2zM124 3h6v1h-6zM132 3h10v1h-10zM144 3h2v1h-2zM152 3h2v1h-2zM156 3h10v1h-10zM2 4h27v1h-27zM36 4h2v1h-2zM44 4h2v1h-2zM50 4h2v1h-2zM56 4h2v1h-2zM64 4h2v1h-2zM68 4h2v1h-2zM76 4h2v1h-2zM80 4h2v1h-2zM88 4h2v1h-2zM100 4h2v1h-2zM108 4h2v1h-2zM112 4h2v1h-2zM126 4h2v1h-2zM132 4h2v1h-2zM144 4h4v1h-4zM152 4h2v1h-2zM160 4h2v1h-2zM1 5h29v1h-29zM36 5h2v1h-2zM44 5h2v1h-2zM50 5h2v1h-2zM56 5h2v1h-2zM64 5h2v1h-2zM68 5h2v1h-2zM76 5h2v1h-2zM80 5h2v1h-2zM88 5h2v1h-2zM100 5h2v1h-2zM108 5h2v1h-2zM112 5h2v1h-2zM126 5h2v1h-2zM132 5h2v1h-2zM144 5h4v1h-4zM152 5h2v1h-2zM160 5h2v1h-2zM0 6h30v1h-30zM36 6h2v1h-2zM44 6h2v1h-2zM50 6h2v1h-2zM56 6h2v1h-2zM64 6h2v1h-2zM68 6h2v1h-2zM76 6h2v1h-2zM80 6h2v1h-2zM88 6h2v1h-2zM100 6h2v1h-2zM112 6h2v1h-2zM126 6h2v1h-2zM132 6h2v1h-2zM144 6h2v1h-2zM148 6h2v1h-2zM152 6h2v1h-2zM160 6h2v1h-2zM0 7h30v1h-30zM36 7h2v1h-2zM44 7h2v1h-2zM50 7h2v1h-2zM56 7h2v1h-2zM64 7h2v1h-2zM68 7h2v1h-2zM76 7h2v1h-2zM80 7h2v1h-2zM88 7h2v1h-2zM100 7h2v1h-2zM112 7h2v1h-2zM126 7h2v1h-2zM132 7h2v1h-2zM144 7h2v1h-2zM148 7h2v1h-2zM152 7h2v1h-2zM160 7h2v1h-2zM0 8h30v1h-30zM36 8h10v1h-10zM50 8h2v1h-2zM56 8h8v1h-8zM68 8h8v1h-8zM80 8h2v1h-2zM88 8h2v1h-2zM100 8h2v1h-2zM112 8h2v1h-2zM126 8h2v1h-2zM132 8h8v1h-8zM144 8h2v1h-2zM150 8h4v1h-4zM160 8h2v1h-2zM0 9h30v1h-30zM36 9h10v1h-10zM50 9h2v1h-2zM56 9h8v1h-8zM68 9h8v1h-8zM80 9h2v1h-2zM88 9h2v1h-2zM100 9h2v1h-2zM112 9h2v1h-2zM126 9h2v1h-2zM132 9h8v1h-8zM144 9h2v1h-2zM150 9h4v1h-4zM160 9h2v1h-2zM0 10h28v1h-28zM36 10h2v1h-2zM44 10h2v1h-2zM50 10h2v1h-2zM56 10h2v1h-2zM68 10h2v1h-2zM80 10h2v1h-2zM88 10h2v1h-2zM100 10h2v1h-2zM112 10h2v1h-2zM126 10h2v1h-2zM132 10h2v1h-2zM144 10h2v1h-2zM152 10h2v1h-2zM160 10h2v1h-2zM0 11h22v1h-22zM36 11h2v1h-2zM44 11h2v1h-2zM50 11h2v1h-2zM56 11h2v1h-2zM68 11h2v1h-2zM80 11h2v1h-2zM88 11h2v1h-2zM100 11h2v1h-2zM112 11h2v1h-2zM126 11h2v1h-2zM132 11h2v1h-2zM144 11h2v1h-2zM152 11h2v1h-2zM160 11h2v1h-2zM0 12h21v1h-21zM36 12h2v1h-2zM44 12h2v1h-2zM50 12h2v1h-2zM56 12h2v1h-2zM68 12h2v1h-2zM80 12h2v1h-2zM88 12h2v1h-2zM100 12h2v1h-2zM108 12h2v1h-2zM112 12h2v1h-2zM126 12h2v1h-2zM132 12h2v1h-2zM144 12h2v1h-2zM152 12h2v1h-2zM160 12h2v1h-2zM1 13h20v1h-20zM36 13h2v1h-2zM44 13h2v1h-2zM50 13h2v1h-2zM56 13h2v1h-2zM68 13h2v1h-2zM80 13h2v1h-2zM88 13h2v1h-2zM100 13h2v1h-2zM108 13h2v1h-2zM112 13h2v1h-2zM126 13h2v1h-2zM132 13h2v1h-2zM144 13h2v1h-2zM152 13h2v1h-2zM160 13h2v1h-2zM2 14h19v1h-19zM36 14h2v1h-2zM44 14h2v1h-2zM48 14h6v1h-6zM56 14h2v1h-2zM68 14h2v1h-2zM82 14h6v1h-6zM102 14h6v1h-6zM112 14h10v1h-10zM124 14h6v1h-6zM132 14h10v1h-10zM144 14h2v1h-2zM152 14h2v1h-2zM160 14h2v1h-2zM2 15h3v1h-3zM7 15h3v1h-3zM14 15h3v1h-3zM18 15h3v1h-3zM36 15h2v1h-2zM44 15h2v1h-2zM48 15h6v1h-6zM56 15h2v1h-2zM68 15h2v1h-2zM82 15h6v1h-6zM102 15h6v1h-6zM112 15h10v1h-10zM124 15h6v1h-6zM132 15h10v1h-10zM144 15h2v1h-2zM152 15h2v1h-2zM160 15h2v1h-2zM2 16h3v1h-3zM7 16h3v1h-3zM14 16h3v1h-3zM18 16h3v1h-3zM2 17h3v1h-3zM7 17h3v1h-3zM14 17h3v1h-3zM18 17h3v1h-3z"/></svg>
 \ No newline at end of file
+diff --git a/src/main/resources/assets/polyplus/font/badge.json b/src/main/resources/assets/polyplus/font/badge.json
+index 5c78463..9af27cc 100644
+--- a/src/main/resources/assets/polyplus/font/badge.json
++++ b/src/main/resources/assets/polyplus/font/badge.json
+@@ -3,14 +3,16 @@
+     {
+       "type": "bitmap",
+       "file": "polyplus:badge_font.png",
+-      "ascent": 7,
+-      "height": 8,
+-      "chars": ["\uE000"]
++      "ascent": 6,
++      "height": 7,
++      "chars": [
++        ""
++      ]
+     },
+     {
+       "type": "space",
+       "advances": {
+-        "\uE001": 2
++        "": 2
+       }
+     }
+   ]
 diff --git a/src/main/resources/assets/polyplus/hippo/icon_128.png b/src/main/resources/assets/polyplus/hippo/icon_128.png
 new file mode 100644
 index 0000000000000000000000000000000000000000..e31bb90a1d0245acd451e0e970edec415d370c57
@@ -8341,16 +8472,18 @@ index 0ec186a..6d2f45d 100644
    }
  }
 diff --git a/src/main/resources/assets/polyplus/textures/badge_font.png b/src/main/resources/assets/polyplus/textures/badge_font.png
-index d88cac31050f56ff4e72a7fd3506176d74b77998..4ea1bc048879cb85b05fd66b8a8ea547b72b7255 100644
+index d88cac31050f56ff4e72a7fd3506176d74b77998..f98fb4f04f11183ea27b6a3d10b15bd3e2d0404f 100644
 GIT binary patch
-literal 620
-zcmeAS@N?(olHy`uVBq!ia0y~yVEDkmz%YS>je&u|Y~iyL3=B-ho-U3d6>)FxIA$F-
-z5OKY@D&>E4SeXKE%f|egb6chy(VcEzq4JnN&*b@>)zjsZd#;}MuiyV}|38KgX-sVf
-zjLtI}6nzc|s3mX+8?@9OdOuhE#@jvl&zVrfIVBFU@Fbo-A0>8Yukbs&^}k-f`}ceP
-zs{j9Ez}g_vFw@?AlHIXS_*0(${mxiy(iQC6J|8MAv);nZ1J?t0L2h}1wZ6@CY*M_|
-z`XxJIE=9ExuAOY*8|r`VDdzVW`pF$)MGqBDi9>G=ESdXmMX8<vrVVNA&o18E_xarp
-zEKa-e%{ue>9OFMVM{YJ=#}-yOyP4nL=-fF;w&E-{Yvum$y|CQ+!By+8FMnH?e*YZ%
-h_tzTAgW!gE#1>2Ct`#>fGcYhPc)I$ztaD0e0st>w-hcoA
+literal 723
+zcmeAS@N?(olHy`uVBq!ia0y~yVEDnnz%YY@je&vTq^e3F0|V16PZ!6KinzCT1GAbP
+zL>w+gZIamh|LBpsH)JysCtRFeT<2Z5?BORnxn-yMeYU*+UH9cjYUH%V^ZWnR-Oc~o
+z^x-TEUm{bxL8J4G1ByNm1k?&Rs$1W?9k@B~_nBSm+N;0i-sb!M#y`CYAunvv!YOlz
+zg)g!HK4afIPxrZd*T<Oues90(-_My~1K<k4=H7T({bBig&!2hz_b1QBCjUY1&OGUL
+z#=F|h4?<mlWWa{YwmWRi?_9q*?+y!!D<Nv)zTNo{^Lp1i_vP3$Bl`-;Owxomg#XAZ
+zsDA(b_a)<5Se!q@)}p`ct6b%_+}qP88qdJ4V!PR{=W=(I?dNi$2ez<9%id|JmNoZF
+z?tizfsh4|q`}>`Ap8`zhzWGvHP+e4^CkzgH)EKkA+kD>a*WMfR&p*GU-7_!$%A4P@
+ze`}6mbIgsm-yfv^`?&W;@c!$6<)2HNeyzJR8=I>jQH*Mjutf{+e*U^|{|{d;o%?Iw
+sr@QCPv%dXJv!9==21^r28osgbDhb>^rKy~ifq{X+)78&qol`;+0378i=>Px#
 
 literal 9505
 zcmV++CEnVJP)<h;3K|Lk000e1NJLTq00961008p{1ONa4!wLZI001QDNkl<Zc-rjU
@@ -11614,6 +11747,19 @@ z|Jzj!F^c4@GzxU?Z>^Q{<oF9Ee*o}c1YR9sp~NQKC0HB`rOjjQjydZc?BU``Zpp`s
 zFf^d07;P!_uG#lHu;!+nvE$z$0BEKLN^elZQnrJE5<Z9e`BF-~zjzX@GZ+A}9s_S1
 g^j@KcNvaMFgs<mW*Wi2~002N$QA?pz&Mff%0lWAOr~m)}
 
+diff --git a/src/main/resources/mixins.polyplus.json b/src/main/resources/mixins.polyplus.json
+index 1f684ee..0a2fc43 100644
+--- a/src/main/resources/mixins.polyplus.json
++++ b/src/main/resources/mixins.polyplus.json
+@@ -189,6 +189,8 @@
+     //"client.MixinSoundsScreen",
+     "client.MixinScreenWatermark",
+     //? if > 1.8.9
++    "client.MixinInventoryBackground",
++    //? if > 1.8.9
+     "client.MixinWatermarkMouse",
+     "client.MixinServerSelectionList",
+     //? if = 1.8.9
 diff --git a/stonecutter.properties.toml b/stonecutter.properties.toml
 index c048538..869f0e1 100644
 --- a/stonecutter.properties.toml
