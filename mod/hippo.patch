@@ -1053,10 +1053,10 @@ index 0000000..1a5c061
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoModsMenu.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoModsMenu.kt
 new file mode 100644
-index 0000000..7b7ee8a
+index 0000000..3ef328d
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoModsMenu.kt
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,91 @@
 +package org.polyfrost.polyplus.client
 +
 +import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
@@ -1071,6 +1071,8 @@ index 0000000..7b7ee8a
 + * - other Fabric mods' settings stay in Mod Menu, not here
 + * - no Lobby, Party or Cosmetics cards (Hippo doesn't use them)
 + * - the menu blur follows Hippo's "Menu blur" slider
++ * - one "Hippo Client" card: Main menu, Pause screen and Screens open as pages of it (in the
++ *   sidebar's Hippo Client section) instead of being cards of their own
 + */
 +object HippoModsMenu {
 +    private val LOGGER = LogManager.getLogger("Hippo Client/Mods menu")
@@ -1080,6 +1082,14 @@ index 0000000..7b7ee8a
 +        "${PolyPlusConstants.ID}-party.json",
 +        "${PolyPlusConstants.ID}-cosmetics.json",
 +    )
++
++    /** Hippo's own settings that live as pages of the Hippo Client card */
++    private val pageIds = listOf(
++        "${PolyPlusConstants.ID}-mainmenu.json",
++        "${PolyPlusConstants.ID}-pause.json",
++        "${PolyPlusConstants.ID}-screens.json",
++    )
++    private var pagesFolded: Boolean? = null
 +
 +    private var seenRevision = -1
 +    private var seenBlur = -1f
@@ -1091,6 +1101,7 @@ index 0000000..7b7ee8a
 +
 +    private fun tick() {
 +        if (failed) return
++        foldPages()
 +        runCatching {
 +            val revision = ConfigRegistry.revision
 +            if (revision != seenRevision) {
@@ -1117,6 +1128,24 @@ index 0000000..7b7ee8a
 +            failed = true
 +            LOGGER.warn("Couldn't tidy the mods menu", it)
 +        }
++    }
++
++    /**
++     * Hides the Main menu, Pause screen and Screens cards while the Hippo Client pages are in the
++     * sidebar, so their settings are reached through the one Hippo Client card. If the sidebar
++     * section is switched off, the cards come back so nothing becomes unreachable.
++     */
++    private fun foldPages() {
++        val fold = PolyPlusConfig.oneConfigSection
++        if (pagesFolded == fold) return
++        pagesFolded = fold
++        runCatching {
++            val field = ConfigRegistry::class.java.getDeclaredField("hiddenModCardIds").apply { isAccessible = true }
++            @Suppress("UNCHECKED_CAST")
++            val hidden = field.get(ConfigRegistry) as MutableSet<String>
++            if (fold) hidden.addAll(pageIds) else hidden.removeAll(pageIds.toSet())
++            seenRevision = -1
++        }.onFailure { LOGGER.warn("Couldn't fold Hippo's pages into one card", it) }
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
@@ -4187,7 +4216,7 @@ index 7aed22e..b80f8ea 100644
      @JvmStatic
      fun switchToPolyPlusMenu() = switchTo(MainMenuChoice.POLYPLUS)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
-index e940642..30dfcc1 100644
+index e940642..ea6777f 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 @@ -16,6 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
@@ -4204,7 +4233,27 @@ index e940642..30dfcc1 100644
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.collectAsState
  import androidx.compose.runtime.getValue
-@@ -161,7 +168,27 @@ internal fun MenuPlayerPreview(modifier: Modifier) {
+@@ -117,7 +124,7 @@ internal val PanelShape: Shape
+     @Composable
+     get() = PolyTheme.shape(9.dp)
+ 
+-internal val Outfit: FontFamily by lazy {
++internal val OutfitBold: FontFamily by lazy {
+     runCatching {
+         val bytes = MainMenuRasterAssets::class.java
+             .getResourceAsStream("/${ASSETS}font/Outfit-Bold.ttf")!!.use { it.readBytes() }
+@@ -125,6 +132,10 @@ internal val Outfit: FontFamily by lazy {
+     }.getOrDefault(FontFamily.Default)
+ }
+ 
++/** Hippo's heading font: the pixel font when the Pixel style is on, otherwise Outfit */
++internal val Outfit: FontFamily
++    @Composable get() = PolyTheme.current.let { if (it.isMinecraftStyle) it.fontFamily else OutfitBold }
++
+ internal const val REFERENCE_GUI_SCALE = 2f
+ 
+ internal const val GUI_DENSITY_TRIM = 0.88f
+@@ -161,7 +172,27 @@ internal fun MenuPlayerPreview(modifier: Modifier) {
              verticalAnchor = 1.0f,
              initialYaw = MENU_PREVIEW_YAW,
              live = true,
@@ -4233,7 +4282,22 @@ index e940642..30dfcc1 100644
          )
      }
  }
-@@ -331,19 +358,72 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
+@@ -248,11 +279,12 @@ internal fun themeToggle(): ThemeToggle? {
+ @Composable
+ internal fun FooterBrandText(platform: String, fontSize: TextUnit = 13.sp, primary: Color = PolyTheme.current.onMedia, secondary: Color = SocialTextSecondary) {
+     val bodyFont = PolyTheme.current.fontFamily
++    val headingFont = Outfit
+ 
+     BasicText(
+         text = buildAnnotatedString {
+-            withStyle(SpanStyle(color = primary, fontWeight = FontWeight.Bold, fontFamily = Outfit)) {
+-                append("ONECLIENT")
++            withStyle(SpanStyle(color = primary, fontWeight = FontWeight.Bold, fontFamily = headingFont)) {
++                append("HIPPO CLIENT")
+             }
+             withStyle(SpanStyle(color = secondary, fontFamily = bodyFont)) {
+                 append("   ")
+@@ -331,19 +363,72 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
  @Composable
  internal fun Modifier.menuButtonFrost(): Modifier = sceneFrost(ButtonDefaults.shape)
  
@@ -4315,7 +4379,7 @@ index e940642..30dfcc1 100644
          if (badge != null) {
              StatusDot(BadgeTone.Accent, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), size = 8.dp)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..691a307 100644
+index e30762d..6d18677 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -2,6 +2,9 @@
@@ -4345,6 +4409,15 @@ index e30762d..691a307 100644
  import androidx.compose.foundation.interaction.MutableInteractionSource
  import androidx.compose.foundation.interaction.collectIsHoveredAsState
  import androidx.compose.foundation.layout.Arrangement
+@@ -210,7 +223,7 @@ class PolyPlusMainMenuScreen :
+             }
+             val assetLoad = async(Dispatchers.IO) {
+                 MainMenuRasterAssets.preload()
+-                Outfit
++                OutfitBold
+             }
+             quickplay = (serverLoad.await() + worldLoad.await()).sortedByDescending { it.lastPlayed }.take(QUICKPLAY_MAX)
+             assetLoad.await()
 @@ -360,6 +373,9 @@ private class MenuActions(
      val connect: (ServerData) -> Unit,
  )
@@ -4887,7 +4960,7 @@ index e30762d..691a307 100644
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt
-index 7877697..8b6e1dc 100644
+index 7877697..9fa863e 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt
 @@ -249,7 +249,7 @@ internal fun OnboardingFlow(
@@ -4933,6 +5006,15 @@ index 7877697..8b6e1dc 100644
          )
          Spacer(Modifier.width(CARD_CHIP_GAP.dp))
          Chip(
+@@ -1806,7 +1806,7 @@ private fun LockupHeader() {
+     ) {
+         Box(Modifier.onGloballyPositioned { StartupOverlay.cardMark = StartupOverlay.place(it) }) { LobbyIcon("logo", size = 36.dp) }
+         Box(Modifier.onGloballyPositioned { StartupOverlay.cardWord = StartupOverlay.place(it) }) {
+-            Text("ONECLIENT", style = PolyTheme.current.typography.body.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.2.sp, fontFamily = Outfit), maxLines = 1, softWrap = false)
++            Text("HIPPO CLIENT", style = PolyTheme.current.typography.body.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.2.sp, fontFamily = Outfit), maxLines = 1, softWrap = false)
+         }
+     }
+ }
 @@ -2393,7 +2393,7 @@ private fun TermsPage(
  
      val panelWidth = LocalPanelWidth.current
@@ -4970,7 +5052,7 @@ index 7877697..8b6e1dc 100644
  private val LocalCardTitle = compositionLocalOf { "" }
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOneConfigIntegration.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOneConfigIntegration.kt
-index 87eb1fc..3ef5938 100644
+index 87eb1fc..52de2d8 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOneConfigIntegration.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOneConfigIntegration.kt
 @@ -27,8 +27,8 @@ import org.polyfrost.polyplus.client.utils.ClientPlatform
@@ -5004,7 +5086,7 @@ index 87eb1fc..3ef5938 100644
          OneClientPageSpec("pause", "-pause", "Pause screen", SOCIAL_ASSETS + "pause-circle.svg"),
          OneClientPageSpec("screens", "-screens", "Screens", "cog"),
      ).mapIndexed { index, spec -> OneClientConfigPage(spec, index, oneClientGroup) }
-@@ -94,7 +91,7 @@ object PolyPlusOneConfigIntegration {
+@@ -94,12 +91,24 @@ object PolyPlusOneConfigIntegration {
      private val screensPage = oneClientPages.last()
  
      fun register() {
@@ -5013,7 +5095,24 @@ index 87eb1fc..3ef5938 100644
          oneClientPages.forEach { OneConfigPages.registerIfAbsent(it) }
          ModCardIcons.register { modId, defaultIcon -> modCardIcon(modId, defaultIcon) }
          ModSortModes.register(DefaultModOrder.recommendedMode)
-@@ -147,7 +144,7 @@ object PolyPlusOneConfigIntegration {
+         ChangelogSources.register(ModpackChangelog)
+         PolyTheme.overrideLogo(BRAND_LOGO)
++        // Lunar-style HUD editor: Hippo's settings sit next to the Mods button in the centre bar.
++        // Looked up by name: older OneConfig builds don't have these extra buttons.
++        runCatching {
++            val pkg = "org.polyfrost.oneconfig.api.ui.v1"
++            val slotClass = Class.forName("$pkg.HudEditorLauncherSlot")
++            val start = slotClass.enumConstants.first { (it as Enum<*>).name == "Start" }
++            val buttonClass = Class.forName("$pkg.HudEditorLauncherButton")
++            val open: () -> Unit = { OneConfigUI.open(generalPage) }
++            val button = buttonClass.getConstructor(slotClass, String::class.java, String::class.java, kotlin.jvm.functions.Function0::class.java)
++                .newInstance(start, "settings", "Hippo Client", open)
++            Class.forName("$pkg.HudEditorLauncherButtons").getMethod("register", buttonClass).invoke(null, button)
++        }
+         // Newer than the OneConfig we compile against; it brands the HUD editor's centre mark
+         runCatching {
+             PolyTheme::class.java.getMethod("overrideBrandIcon", String::class.java).invoke(null, BRAND_ICON)
+@@ -147,7 +156,7 @@ object PolyPlusOneConfigIntegration {
              "lootbeams-oneconfig" -> "lootbeams"
              else -> base
          }
@@ -5149,10 +5248,18 @@ index 08f5649..be9a8d6 100644
          }
      }
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyChrome.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyChrome.kt
-index 84e4de5..8c10f10 100644
+index 84e4de5..5e805f8 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyChrome.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/LobbyChrome.kt
-@@ -148,16 +148,12 @@ import org.polyfrost.polyplus.client.lobby.LobbyAdvent
+@@ -123,6 +123,7 @@ import org.polyfrost.polyplus.client.gui.MainMenuReplacement
+ import org.polyfrost.polyplus.client.gui.MenuScale
+ import org.polyfrost.polyplus.client.gui.ModIntegrationButtons
+ import org.polyfrost.polyplus.client.gui.Outfit
++import org.polyfrost.polyplus.client.gui.OutfitBold
+ import org.polyfrost.polyplus.client.gui.PolyPlusOneConfigIntegration
+ import org.polyfrost.polyplus.client.gui.SOCIAL_ASSETS
+ import org.polyfrost.polyplus.client.gui.SocialBorderColor
+@@ -148,16 +149,12 @@ import org.polyfrost.polyplus.client.lobby.LobbyAdvent
  import org.polyfrost.polyplus.client.lobby.LobbyGift
  import org.polyfrost.polyplus.client.social.SocialErrors
  import org.polyfrost.polyplus.client.gui.lobbysocial.SocialPage
@@ -5169,7 +5276,7 @@ index 84e4de5..8c10f10 100644
  import org.polyfrost.polyplus.client.gui.stats.StatsPage
  import org.polyfrost.polyplus.client.gui.stats.formatDuration
  import org.polyfrost.polyplus.client.gui.themeToggle
-@@ -175,7 +171,6 @@ import org.polyfrost.polyplus.client.social.FriendsRepository
+@@ -175,7 +172,6 @@ import org.polyfrost.polyplus.client.social.FriendsRepository
  import org.polyfrost.polyplus.client.social.GroupsRepository
  import org.polyfrost.polyplus.client.social.SessionsRepository
  import org.polyfrost.polyplus.client.stats.PlaySessions
@@ -5177,7 +5284,7 @@ index 84e4de5..8c10f10 100644
  import org.polyfrost.polyplus.client.utils.MacSafeArea
  import org.polyfrost.polyplus.client.utils.ClientPlatform
  import org.polyfrost.polyplus.compat.LinkedModMenus
-@@ -219,7 +214,6 @@ internal fun LobbyRoot(lobby: LobbyShell, screen: Screen) {
+@@ -219,14 +215,13 @@ internal fun LobbyRoot(lobby: LobbyShell, screen: Screen) {
      val depart by feed.depart
      val chromeShown by remember { derivedStateOf { chrome > 0f } }
      val departing by remember { derivedStateOf { depart > 0f } }
@@ -5185,7 +5292,15 @@ index 84e4de5..8c10f10 100644
      val frost = animateFloatAsState(if (lobby.page.frosted && !EventsStage.clear && !(lobby.page == LobbyPage.Events && EventsStage.festive())) 1f else 0f, tween(FROST_MILLIS))
      val reveal = animateFloatAsState(if (lobby.setup) 0f else 1f, tween(REVEAL_MILLIS))
      val shown = animateFloatAsState(if (lobby.uiHidden) 0f else 1f, fadeSpec(tween(HIDE_MILLIS, easing = FastOutSlowInEasing)))
-@@ -338,7 +332,8 @@ private fun BoxScope.LobbyChrome(lobby: LobbyShell, screen: Screen, feed: LobbyF
+     LaunchedEffect(Unit) {
+         launch(Dispatchers.IO) {
+             MainMenuRasterAssets.preload()
+-            Outfit
++            OutfitBold
+         }
+     }
+     DisposableEffect(feed, frost, reveal, shown) {
+@@ -338,7 +333,8 @@ private fun BoxScope.LobbyChrome(lobby: LobbyShell, screen: Screen, feed: LobbyF
              SceneTags(lobby, feed, root, notch)
              LobbyCornerCard(lobby, Modifier.align(Alignment.TopStart).padding(start = LobbyLayout.Margin, top = LobbyLayout.Top))
          }
@@ -5195,7 +5310,7 @@ index 84e4de5..8c10f10 100644
          LobbyPage.Multiplayer -> MultiplayerPage(lobby)
          LobbyPage.Singleplayer -> SingleplayerPage(
              selectedWorldId = lobby.selectedWorldId,
-@@ -347,7 +342,6 @@ private fun BoxScope.LobbyChrome(lobby: LobbyShell, screen: Screen, feed: LobbyF
+@@ -347,7 +343,6 @@ private fun BoxScope.LobbyChrome(lobby: LobbyShell, screen: Screen, feed: LobbyF
              onHost = lobby::host,
          )
          LobbyPage.Replays -> ReplaysPage(lobby.activeReplay(), onBack = { lobby.show(LobbyPage.Home) }, onSelect = lobby::select, onWatch = lobby::watch)
@@ -5203,7 +5318,7 @@ index 84e4de5..8c10f10 100644
          LobbyPage.Social -> SocialPage { lobby.show(LobbyPage.Home) }
          LobbyPage.Events -> {
              if (LobbyAdvent.framed && EventsStage.boardEvent != null) {
-@@ -361,7 +355,6 @@ private fun BoxScope.LobbyChrome(lobby: LobbyShell, screen: Screen, feed: LobbyF
+@@ -361,7 +356,6 @@ private fun BoxScope.LobbyChrome(lobby: LobbyShell, screen: Screen, feed: LobbyF
              )
          }
          LobbyPage.Stats -> StatsPage(lobby) { lobby.show(LobbyPage.Home) }
@@ -5211,7 +5326,7 @@ index 84e4de5..8c10f10 100644
          LobbyPage.Settings -> SettingsLobbyPage(lobby)
      } }
      LobbyDarkChrome { Navbar(lobby, screen) }
-@@ -492,7 +485,7 @@ private fun BoxScope.Footer(screen: Screen) {
+@@ -492,7 +486,7 @@ private fun BoxScope.Footer(screen: Screen) {
          horizontalArrangement = Arrangement.spacedBy(8.dp),
      ) {
          LobbyIcon("footer-logo", size = 14.dp)
@@ -5220,7 +5335,7 @@ index 84e4de5..8c10f10 100644
          Spacer(Modifier.weight(1f))
          CopyrightText(screen, 11.sp, SocialTextSecondary, maxLines = 1)
      }
-@@ -533,7 +526,6 @@ private fun NavbarRow(lobby: LobbyShell, screen: Screen, unread: Boolean) {
+@@ -533,7 +527,6 @@ private fun NavbarRow(lobby: LobbyShell, screen: Screen, unread: Boolean) {
              }
              val dot = when {
                  tab.page == LobbyPage.Social -> socialDotLabel(unread)
@@ -5228,7 +5343,7 @@ index 84e4de5..8c10f10 100644
                  else -> null
              }
              TabItem(tab.page, tab.label, badge = navTabBadge(dot != null), modifier = modifier, badgeDescription = dot)
-@@ -576,10 +568,7 @@ private fun ProfileCluster(lobby: LobbyShell, screen: Screen) {
+@@ -576,10 +569,7 @@ private fun ProfileCluster(lobby: LobbyShell, screen: Screen) {
  
  @Composable
  private fun ServiceStatusButton() {
@@ -5240,7 +5355,7 @@ index 84e4de5..8c10f10 100644
  }
  
  internal val NavButtonSize = 34.dp
-@@ -813,7 +802,7 @@ private fun MoreMenu(lobby: LobbyShell, screen: Screen, onClose: () -> Unit) {
+@@ -813,7 +803,7 @@ private fun MoreMenu(lobby: LobbyShell, screen: Screen, onClose: () -> Unit) {
              add(MenuAction(I18n.get("polyplus.mainmenu.hideInterface"), { onClose(); lobby.hideUi() }, icon = "eye-off", shortcutHint = lobby.hideKeyName, size = MenuItemSize.Regular))
          }
          add(MenuAction("Replay tour", { onClose(); lobby.replayTour() }, icon = SOCIAL_ASSETS + "play-circle.svg", size = MenuItemSize.Regular))
@@ -5313,6 +5428,19 @@ index e39e8f2..952911f 100644
  
  @Composable
  internal fun BoxScope.LobbySetup(lobby: LobbyShell) {
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/MenuChrome.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/MenuChrome.kt
+index 91dfe2a..0ab8a9e 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/MenuChrome.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbyshell/MenuChrome.kt
+@@ -38,7 +38,7 @@ private val NAV_UNDERLINE_HEIGHT = 2.dp
+ internal fun Wordmark(modifier: Modifier = Modifier, mark: Modifier = Modifier, word: Modifier = Modifier) {
+     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+         Box(mark) { LobbyIcon("logo", size = 28.dp) }
+-        Box(word) { Text("ONECLIENT", style = PolyTheme.current.typography.body.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), maxLines = 1, softWrap = false) }
++        Box(word) { Text("HIPPO CLIENT", style = PolyTheme.current.typography.body.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), maxLines = 1, softWrap = false) }
+     }
+ }
+ 
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbysocial/SocialPage.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbysocial/SocialPage.kt
 index 3151854..3a4ae8b 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/lobbysocial/SocialPage.kt
