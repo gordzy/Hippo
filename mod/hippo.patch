@@ -3054,10 +3054,18 @@ index dc7f5b2..4e91d36 100644
      
  }
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt
-index bfaad66..3061831 100644
+index bfaad66..9a361f2 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt
-@@ -233,27 +233,18 @@ internal fun AccountSwitcherContent(actions: AccountActions, onClose: () -> Unit
+@@ -10,6 +10,7 @@ import androidx.compose.animation.core.RepeatMode
+ import androidx.compose.animation.core.infiniteRepeatable
+ import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.hoverable
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+@@ -233,27 +234,20 @@ internal fun AccountSwitcherContent(actions: AccountActions, onClose: () -> Unit
                  .background(SocialWindowScrim)
                  .notFocusable()
                  .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = close),
@@ -3068,10 +3076,13 @@ index bfaad66..3061831 100644
              Row(
                  Modifier
 -                    .shellModalSize()
+-                    .panel(CARD_RADIUS)
 +                    .padding(start = 16.dp, top = 72.dp)
 +                    .width(320.dp)
 +                    .height(400.dp)
-                     .panel(CARD_RADIUS)
++                    // Hippo: flat, square and see-through with a thin light edge, like the title buttons
++                    .background(Color(0xD90C0C0C))
++                    .border(1.dp, Color(0x40FFFFFF))
                      .notFocusable()
                      .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {},
              ) {
@@ -3090,7 +3101,7 @@ index bfaad66..3061831 100644
                  Column(Modifier.weight(1f).fillMaxHeight()) {
                      Announce("Accounts")
                      val page = state.page
-@@ -283,10 +274,7 @@ private fun AccountsHome(state: AccountsPanelState) {
+@@ -283,10 +277,7 @@ private fun AccountsHome(state: AccountsPanelState) {
                  DrillRow("user-plus-01", "Add offline account", null, { state.open(AccountsPage.AddOffline) }, enabled = actions.idle)
              }
          }
@@ -3102,7 +3113,7 @@ index bfaad66..3061831 100644
      }
  }
  
-@@ -426,7 +414,7 @@ private fun DiscordRow() {
+@@ -426,7 +417,7 @@ private fun DiscordRow() {
      val name = with(DiscordLink) { link?.label() }
      val signedOut = state.unavailable == DiscordLink.Unavailable.SignedOut
      val subtitle = when {
@@ -3642,7 +3653,7 @@ index e940642..5044b59 100644
          if (badge != null) {
              StatusDot(BadgeTone.Accent, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), size = 8.dp)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..348eb5f 100644
+index e30762d..234c227 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -2,6 +2,9 @@
@@ -3864,6 +3875,19 @@ index e30762d..348eb5f 100644
  }
  
  @Composable
+@@ -813,9 +801,11 @@ private fun AccountPill(onClick: () -> Unit) {
+     val hover = rememberHoverState()
+     val ink = ButtonDefaults.contentColor(ControlStyle.Secondary)
+     val chevronTint by animateColorAsState(if (hover.hovered) ink else MenuMutedIcon, menuFade())
+-    EdgePinnedPill(
++    // Hippo: the same flat button as the rest of the title screen, with the BatMod hover
++    McButton(
+         name,
+         onClick,
++        Modifier.fillMaxWidth(),
+         hover.interactionSource,
+         contentDescription = "Accounts, $name",
+         leading = {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt
 index 7877697..8b6e1dc 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt
