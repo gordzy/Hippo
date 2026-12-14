@@ -136,10 +136,10 @@ index f2f02f1..60f885e 100644
      }
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapeFile.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapeFile.kt
 new file mode 100644
-index 0000000..005fb01
+index 0000000..3a56d36
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapeFile.kt
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,236 @@
 +package org.polyfrost.polyplus.client
 +
 +import org.jcodec.api.FrameGrab
@@ -291,22 +291,29 @@ index 0000000..005fb01
 +
 +    fun encode(source: Source, crop: Crop?, template: Boolean, start: Int, end: Int): ByteArray {
 +        val frames = source.frames.subList(start.coerceIn(0, source.frames.size - 1), end.coerceIn(start + 1, source.frames.size))
-+        val (w, h) = if (template) {
-+            val tw = minOf(TEMPLATE_MAX_W, maxOf(64, source.width / 64 * 64))
-+            tw to tw / 2
++        val full = if (template) {
++            minOf(TEMPLATE_MAX_W, maxOf(64, source.width / 64 * 64))
 +        } else {
 +            val c = crop ?: defaultCrop(source)
-+            val fw = (minOf(FACE_MAX_W, maxOf(10, c.w)) / 10) * 10
-+            fw to fw * 16 / 10
++            (minOf(FACE_MAX_W, maxOf(10, c.w)) / 10) * 10
 +        }
++        // Too big: first a little less detail (still sharp on a cape), then fewer frames.
++        // Smoothness matters more than the last few pixels.
++        val unit = if (template) 64 else 10
++        val widths = listOf(full, full * 4 / 5, full * 3 / 5).map { maxOf(unit, it / unit * unit) }.distinct()
 +        var step = 1
 +        while (true) {
 +            val chosen = frames.filterIndexed { i, _ -> i % step == 0 }
-+            val out = write(template, w, h, source.frameMs * step, chosen.map { frame ->
-+                val c = crop ?: Crop(0, 0, frame.width, frame.height)
-+                png(if (template) resize(frame, 0, 0, frame.width, frame.height, w, h) else resize(frame, c.x, c.y, c.w, c.h, w, h))
-+            })
-+            if (out.size <= MAX_BYTES || chosen.size <= 1) return out
++            var out = ByteArray(0)
++            for (w in widths) {
++                val h = if (template) w / 2 else w * 16 / 10
++                out = write(template, w, h, source.frameMs * step, chosen.map { frame ->
++                    val c = crop ?: Crop(0, 0, frame.width, frame.height)
++                    png(if (template) resize(frame, 0, 0, frame.width, frame.height, w, h) else resize(frame, c.x, c.y, c.w, c.h, w, h))
++                })
++                if (out.size <= MAX_BYTES) return out
++            }
++            if (chosen.size <= 1) return out
 +            step *= 2
 +        }
 +    }
@@ -2657,7 +2664,7 @@ index 273a047..59216c1 100644
      )
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/CapeCropScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/CapeCropScreen.kt
 new file mode 100644
-index 0000000..60608e1
+index 0000000..fe5ae5e
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/CapeCropScreen.kt
 @@ -0,0 +1,306 @@
@@ -2883,7 +2890,7 @@ index 0000000..60608e1
 +                    Text("Plays ${seconds(start)} to ${seconds(end)} (${seconds(end - start)} long). Sound is removed.", style = Dim)
 +                }
 +
-+                Text("Capes can be up to 20 MB. If yours is bigger, Hippo drops every other frame until it fits.", style = Dim)
++                Text("Capes can be up to 20 MB. If yours is bigger, Hippo lowers the detail a little, then the frame rate, until it fits.", style = Dim)
 +
 +                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 +                    Spacer(Modifier.weight(1f))
