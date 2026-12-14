@@ -82,8 +82,8 @@ async function upload(request, env) {
   if (!(await spendChange(id, env))) return text("too many cape changes today, try again tomorrow", 429);
   if (!CAPE_MAGIC.every((b, i) => body[i] === b)) return text("not a Hippo cape file", 415);
 
-  const frames = clamp(Number(request.headers.get("X-Frames") || 1), 1, 64);
-  const frameMs = clamp(Number(request.headers.get("X-Frame-Ms") || 100), 50, 5000);
+  const frames = clamp(Number(request.headers.get("X-Frames") || 1), 1, 5000);
+  const frameMs = clamp(Number(request.headers.get("X-Frame-Ms") || 100), 20, 5000);
 
   const existing = await env.DB.prepare("SELECT size FROM capes WHERE id = ?1").bind(id).first();
   const total = await env.DB.prepare("SELECT COALESCE(SUM(size), 0) AS total FROM capes").first();
