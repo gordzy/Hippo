@@ -67,6 +67,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: HippoClient-mod-1.21.11
           path: mod-out/*.jar
           if-no-files-found: error

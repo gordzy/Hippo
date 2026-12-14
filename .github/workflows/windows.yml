@@ -58,6 +58,7 @@ jobs:
       - run: cargo packager --release -p oneclient_app --formats nsis
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: HippoClient-windows
           path: target/release/*-setup.exe
           if-no-files-found: error

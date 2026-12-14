@@ -57,12 +57,382 @@ index f2f02f1..60f885e 100644
              )
          }
      }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
+new file mode 100644
+index 0000000..7587b7c
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
+@@ -0,0 +1,364 @@
++package org.polyfrost.polyplus.client
++
++import com.mojang.authlib.exceptions.InvalidCredentialsException
++import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
++import net.minecraft.client.Minecraft
++import org.apache.logging.log4j.LogManager
++import org.lwjgl.system.MemoryStack
++import org.lwjgl.util.tinyfd.TinyFileDialogs
++import org.polyfrost.oneconfig.api.notifications.v1.Notifications
++import org.polyfrost.polyplus.client.cosmetics.CachedCape
++import org.polyfrost.polyplus.client.cosmetics.CapeResolver
++import org.polyfrost.polyplus.client.cosmetics.MojangAuth
++import org.polyfrost.polyplus.client.cosmetics.capes.CapeLook
++import org.polyfrost.polyplus.client.utils.ClientPlatform
++import java.awt.RenderingHints
++import java.awt.image.BufferedImage
++import java.io.ByteArrayInputStream
++import java.io.ByteArrayOutputStream
++import java.io.File
++import java.math.BigInteger
++import java.net.URI
++import java.net.http.HttpClient
++import java.net.http.HttpRequest
++import java.net.http.HttpResponse
++import java.security.SecureRandom
++import java.time.Duration
++import java.util.UUID
++import java.util.concurrent.ConcurrentHashMap
++import javax.imageio.ImageIO
++import javax.imageio.metadata.IIOMetadataNode
++
++/**
++ * Custom capes: a picture or GIF a Hippo player picks, which every other Hippo player sees.
++ *
++ * Who has a cape comes with the presence check-in (see [HippoPresence]), so the game only
++ * downloads capes of Hippo players it actually meets. Uploads are tied to your Minecraft account
++ * the same way servers check players: the game tells Mojang it's joining a made-up server ID and
++ * Hippo's server asks Mojang whether you really did.
++ */
++object HippoCapes {
++    private val LOGGER = LogManager.getLogger("Hippo Client/Capes")
++
++    /** One frame of a cape sheet: a 64x32 Minecraft cape texture at 4x */
++    private const val FRAME_W = 256
++    private const val FRAME_H = 128
++    private const val SCALE = FRAME_W / 64
++    private const val MAX_FRAMES = 48
++    private const val MAX_UPLOAD_BYTES = 3 * 1024 * 1024
++
++    data class Info(val version: Long, val frames: Int, val frameMs: Long, val preferOfficial: Boolean)
++
++    private class Loaded(val version: Long, val cape: CachedCape)
++
++    @Volatile
++    private var infos: Map<UUID, Info> = emptyMap()
++    private val loaded = ConcurrentHashMap<UUID, Loaded>()
++    private val loading = ConcurrentHashMap.newKeySet<UUID>()
++    private val failed = ConcurrentHashMap<UUID, Long>()
++
++    private val http: HttpClient by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build() }
++    private val random = SecureRandom()
++
++    private var lastHippoFirst: Boolean? = null
++    private var lastPreferOfficial: Boolean? = null
++    private var ticking = false
++
++    fun start() {
++        if (ticking) return
++        ticking = true
++        ClientTickEvents.END_CLIENT_TICK.register(ClientTickEvents.EndTick { tick() })
++    }
++
++    /** Called by [HippoPresence] with what the server said about everyone online */
++    internal fun update(next: Map<UUID, Info>) {
++        val before = infos
++        infos = next
++        // A changed or removed cape needs fetching again
++        for ((id, held) in loaded) {
++            val info = next[id]
++            if (info == null || info.version != held.version) {
++                loaded.remove(id)
++                Minecraft.getInstance().execute { held.cape.release() }
++            }
++        }
++        if (before.keys != next.keys || before.any { (k, v) -> next[k]?.version != v.version || next[k]?.preferOfficial != v.preferOfficial }) {
++            CapeResolver.invalidate()
++        }
++    }
++
++    /** What the Hippo cape source shows for this player; see PolyPlusCapeSource */
++    fun capeFor(id: UUID): CapeLook {
++        val info = infos[id] ?: return CapeLook.None
++        if (info.version <= 0L || info.preferOfficial) return CapeLook.None
++        val held = loaded[id]
++        if (held != null && held.version == info.version) {
++            val texture = held.cape.asResource() ?: return CapeLook.None
++            return CapeLook.Texture(texture)
++        }
++        fetch(id, info)
++        return CapeLook.None
++    }
++
++    private fun fetch(id: UUID, info: Info) {
++        val lastFail = failed[id]
++        if (lastFail != null && System.currentTimeMillis() - lastFail < 60_000L) return
++        if (!loading.add(id)) return
++        Thread({
++            try {
++                val request = HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}/cape/$id.png?v=${info.version}"))
++                    .timeout(Duration.ofSeconds(20)).GET().build()
++                val response = http.send(request, HttpResponse.BodyHandlers.ofByteArray())
++                if (response.statusCode() != 200) error("cape download returned ${response.statusCode()}")
++                val sheet = ImageIO.read(ByteArrayInputStream(response.body())) ?: error("cape isn't an image")
++                val frames = info.frames.coerceIn(1, sheet.height / FRAME_H.coerceAtLeast(1)).coerceAtLeast(1)
++                val cape = CachedCape(id.hashCode(), sheet, frames, info.frameMs, name = "hippo_${id.toString().replace("-", "")}_${info.version}")
++                Minecraft.getInstance().execute {
++                    loaded.put(id, Loaded(info.version, cape))?.cape?.release()
++                    CapeResolver.invalidate()
++                }
++                failed.remove(id)
++            } catch (e: Throwable) {
++                failed[id] = System.currentTimeMillis()
++                LOGGER.debug("Couldn't load the cape of {}", id, e)
++            } finally {
++                loading.remove(id)
++            }
++        }, "Hippo Client cape download").apply { isDaemon = true }.start()
++    }
++
++    private fun tick() {
++        // Animated capes move on to their next frame
++        for (held in loaded.values) runCatching { held.cape.asResource() }
++
++        val hippoFirst = PolyPlusConfig.capePriority == 0
++        if (lastHippoFirst != null && lastHippoFirst != hippoFirst) CapeResolver.invalidate()
++        lastHippoFirst = hippoFirst
++
++        val prefer = PolyPlusConfig.showOfficialCapeInstead
++        if (lastPreferOfficial == null) {
++            lastPreferOfficial = prefer
++        } else if (lastPreferOfficial != prefer) {
++            lastPreferOfficial = prefer
++            background("cape setting") {
++                val result = signedPost("/cape/settings", HttpRequest.BodyPublishers.noBody(), mapOf("X-Prefer-Official" to if (prefer) "1" else "0"))
++                if (result.statusCode() == 200) {
++                    tell(if (prefer) "Other Hippo players now see your Minecraft cape." else "Other Hippo players now see your Hippo cape.")
++                    HippoPresence.refreshSoon()
++                } else {
++                    tellError(result.body())
++                }
++            }
++        }
++    }
++
++    /** Hippo Client settings > Capes > Upload */
++    fun pickAndUpload() {
++        background("cape upload") {
++            val path = pickFile() ?: return@background
++            val file = File(path)
++            tell("Getting your cape ready...")
++            val (sheet, frames, frameMs) = buildSheet(file)
++            var png = encode(sheet)
++            var usedFrames = frames
++            var usedMs = frameMs
++            var current = sheet
++            // Very long GIFs are slimmed down by dropping every other frame until they fit
++            while (png.size > MAX_UPLOAD_BYTES && usedFrames > 1) {
++                current = everyOtherFrame(current, usedFrames)
++                usedFrames = (usedFrames + 1) / 2
++                usedMs = (usedMs * 2).coerceAtMost(5_000L)
++                png = encode(current)
++            }
++            if (png.size > MAX_UPLOAD_BYTES) {
++                tellError("That picture is too big to use as a cape.")
++                return@background
++            }
++            val result = signedPost(
++                "/cape/upload",
++                HttpRequest.BodyPublishers.ofByteArray(png),
++                mapOf("Content-Type" to "image/png", "X-Frames" to usedFrames.toString(), "X-Frame-Ms" to usedMs.toString()),
++            )
++            if (result.statusCode() == 200) {
++                tell(if (usedFrames > 1) "Your animated cape is up. Other Hippo players will see it within a minute." else "Your cape is up. Other Hippo players will see it within a minute.")
++                HippoPresence.refreshSoon()
++            } else {
++                tellError(result.body())
++            }
++        }
++    }
++
++    /** Hippo Client settings > Capes > Remove */
++    fun remove() {
++        background("cape removal") {
++            val result = signedPost("/cape/remove", HttpRequest.BodyPublishers.noBody(), emptyMap())
++            if (result.statusCode() == 200) {
++                tell("Your Hippo cape is removed.")
++                HippoPresence.refreshSoon()
++            } else {
++                tellError(result.body())
++            }
++        }
++    }
++
++    private fun signedPost(path: String, body: HttpRequest.BodyPublisher, headers: Map<String, String>): HttpResponse<String> {
++        val token = MojangAuth.accessToken() ?: error("Sign in to a Microsoft account to use Hippo capes.")
++        val user = Minecraft.getInstance().user
++        val id: UUID = user.profileId ?: error("Sign in to a Microsoft account to use Hippo capes.")
++        val serverId = BigInteger(130, random).toString(16)
++        try {
++            Minecraft.getInstance().services().sessionService.joinServer(id, token, serverId)
++        } catch (e: InvalidCredentialsException) {
++            error("Mojang didn't accept your session. Restart the game and try again.")
++        }
++        val builder = HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}$path"))
++            .timeout(Duration.ofSeconds(30))
++            .header("X-Name", user.name)
++            .header("X-Server-Id", serverId)
++        headers.forEach { (k, v) -> builder.header(k, v) }
++        return http.send(builder.POST(body).build(), HttpResponse.BodyHandlers.ofString())
++    }
++
++    private fun pickFile(): String? = MemoryStack.stackPush().use { stack ->
++        val filters = stack.mallocPointer(4)
++        filters.put(stack.UTF8("*.png"))
++        filters.put(stack.UTF8("*.gif"))
++        filters.put(stack.UTF8("*.jpg"))
++        filters.put(stack.UTF8("*.jpeg"))
++        filters.flip()
++        TinyFileDialogs.tinyfd_openFileDialog("Pick a picture or GIF for your cape", "", filters, "Pictures and GIFs", false)
++    }
++
++    // ---- Turning a picture or GIF into a cape sheet ----
++
++    private data class Sheet(val image: BufferedImage, val frames: Int, val frameMs: Long)
++
++    private fun buildSheet(file: File): Sheet {
++        val pictures = if (file.name.endsWith(".gif", ignoreCase = true)) readGif(file) else {
++            val image = ImageIO.read(file) ?: error("That file isn't a picture Hippo can read.")
++            listOf(image) to 100L
++        }
++        val frames = pictures.first.take(MAX_FRAMES)
++        if (frames.isEmpty()) error("That file has no pictures in it.")
++        val sheet = BufferedImage(FRAME_W, FRAME_H * frames.size, BufferedImage.TYPE_INT_ARGB)
++        val g = sheet.createGraphics()
++        frames.forEachIndexed { i, picture -> g.drawImage(capeFrame(picture), 0, i * FRAME_H, null) }
++        g.dispose()
++        return Sheet(sheet, frames.size, pictures.second.coerceIn(50L, 5_000L))
++    }
++
++    /**
++     * A picture that's already a cape texture (twice as wide as tall) is used as it is. Any other
++     * picture is fitted onto the outside and inside of the cape and onto the elytra wings.
++     */
++    private fun capeFrame(picture: BufferedImage): BufferedImage {
++        val out = BufferedImage(FRAME_W, FRAME_H, BufferedImage.TYPE_INT_ARGB)
++        val g = out.createGraphics()
++        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
++        if (picture.width == picture.height * 2) {
++            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
++            g.drawImage(picture, 0, 0, FRAME_W, FRAME_H, null)
++            g.dispose()
++            return out
++        }
++        val edge = java.awt.Color(averageEdge(picture), true)
++        g.color = edge
++        // Edges of the cape (top, bottom and sides) and the wings' edges take the picture's edge colour
++        g.fillRect(0, 0, 22 * SCALE, 17 * SCALE)
++        g.fillRect(22 * SCALE, 0, 24 * SCALE, 22 * SCALE)
++        // Outside of the cape, the side people see from behind
++        g.drawImage(picture, 1 * SCALE, 1 * SCALE, 10 * SCALE, 16 * SCALE, null)
++        // Inside of the cape, mirrored so it lines up with the outside
++        g.drawImage(picture, 22 * SCALE, 1 * SCALE, 12 * SCALE, 17 * SCALE, 0, 0, picture.width, picture.height, null)
++        // Elytra wings
++        g.drawImage(picture, 24 * SCALE, 2 * SCALE, 10 * SCALE, 20 * SCALE, null)
++        g.drawImage(picture, 46 * SCALE, 2 * SCALE, 36 * SCALE, 22 * SCALE, 0, 0, picture.width, picture.height, null)
++        g.dispose()
++        return out
++    }
++
++    private fun averageEdge(image: BufferedImage): Int {
++        var r = 0L; var gr = 0L; var b = 0L; var n = 0L
++        fun add(argb: Int) { r += argb shr 16 and 0xFF; gr += argb shr 8 and 0xFF; b += argb and 0xFF; n++ }
++        for (x in 0 until image.width) { add(image.getRGB(x, 0)); add(image.getRGB(x, image.height - 1)) }
++        for (y in 0 until image.height) { add(image.getRGB(0, y)); add(image.getRGB(image.width - 1, y)) }
++        if (n == 0L) return 0xFF000000.toInt()
++        return (0xFF shl 24) or ((r / n).toInt() shl 16) or ((gr / n).toInt() shl 8) or (b / n).toInt()
++    }
++
++    /** Reads every frame of a GIF, drawing each one over the last as GIFs expect */
++    private fun readGif(file: File): Pair<List<BufferedImage>, Long> {
++        val reader = ImageIO.getImageReadersByFormatName("gif").next()
++        ImageIO.createImageInputStream(file).use { input ->
++            reader.input = input
++            val count = reader.getNumImages(true).coerceAtMost(MAX_FRAMES)
++            var canvas: BufferedImage? = null
++            val frames = ArrayList<BufferedImage>()
++            var delaySum = 0L
++            for (i in 0 until count) {
++                val frame = reader.read(i)
++                val meta = reader.getImageMetadata(i).getAsTree("javax_imageio_gif_image_1.0") as IIOMetadataNode
++                var x = 0; var y = 0
++                val descriptor = meta.getElementsByTagName("ImageDescriptor").item(0) as? IIOMetadataNode
++                if (descriptor != null) {
++                    x = descriptor.getAttribute("imageLeftPosition").toIntOrNull() ?: 0
++                    y = descriptor.getAttribute("imageTopPosition").toIntOrNull() ?: 0
++                }
++                val control = meta.getElementsByTagName("GraphicControlExtension").item(0) as? IIOMetadataNode
++                val delay = (control?.getAttribute("delayTime")?.toIntOrNull() ?: 10).coerceAtLeast(2) * 10L
++                delaySum += delay
++                if (canvas == null) canvas = BufferedImage(maxOf(frame.width + x, 1), maxOf(frame.height + y, 1), BufferedImage.TYPE_INT_ARGB)
++                val g = canvas.createGraphics()
++                g.drawImage(frame, x, y, null)
++                g.dispose()
++                val copy = BufferedImage(canvas.width, canvas.height, BufferedImage.TYPE_INT_ARGB)
++                copy.createGraphics().apply { drawImage(canvas, 0, 0, null); dispose() }
++                frames += copy
++            }
++            reader.dispose()
++            return frames to if (frames.isEmpty()) 100L else delaySum / frames.size
++        }
++    }
++
++    private fun everyOtherFrame(sheet: BufferedImage, frames: Int): BufferedImage {
++        val kept = (frames + 1) / 2
++        val out = BufferedImage(FRAME_W, FRAME_H * kept, BufferedImage.TYPE_INT_ARGB)
++        val g = out.createGraphics()
++        for (i in 0 until kept) {
++            g.drawImage(sheet.getSubimage(0, i * 2 * FRAME_H, FRAME_W, FRAME_H), 0, i * FRAME_H, null)
++        }
++        g.dispose()
++        return out
++    }
++
++    private fun encode(image: BufferedImage): ByteArray = ByteArrayOutputStream().use {
++        ImageIO.write(image, "png", it)
++        it.toByteArray()
++    }
++
++    // ---- Messages ----
++
++    private fun background(what: String, work: () -> Unit) {
++        Thread({
++            try {
++                work()
++            } catch (e: IllegalStateException) {
++                tellError(e.message ?: "Something went wrong.")
++            } catch (e: Throwable) {
++                LOGGER.warn("Hippo {} failed", what, e)
++                tellError("Couldn't reach Hippo's server. Check your internet and try again.")
++            }
++        }, "Hippo Client $what").apply { isDaemon = true }.start()
++    }
++
++    private fun tell(message: String) {
++        Minecraft.getInstance().execute { runCatching { Notifications.info("Hippo Capes", message) } }
++    }
++
++    private fun tellError(message: String) {
++        Minecraft.getInstance().execute { runCatching { Notifications.error("Hippo Capes", message.ifBlank { "Something went wrong." }) } }
++    }
++
++    @Suppress("unused")
++    private fun localId(): UUID = ClientPlatform.localPlayerUuid()
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
 new file mode 100644
-index 0000000..51ceb02
+index 0000000..dc37c38
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,89 @@
 +package org.polyfrost.polyplus.client
 +
 +import org.apache.logging.log4j.LogManager
@@ -86,7 +456,7 @@ index 0000000..51ceb02
 +    private val LOGGER = LogManager.getLogger("Hippo Client/Presence")
 +
 +    /** Set once the presence server is deployed; see server/presence-worker.js in the Hippo repo */
-+    private const val SERVER_URL = "https://hippo.gordzyy.workers.dev"
++    const val SERVER_URL = "https://hippo.gordzyy.workers.dev"
 +
 +    private const val INTERVAL_MS = 60_000L
 +
@@ -101,14 +471,25 @@ index 0000000..51ceb02
 +    fun isHippo(uuid: UUID): Boolean =
 +        uuid == runCatching { ClientPlatform.localPlayerUuid() }.getOrNull() || uuid in online
 +
++    private val wake = Object()
++
 +    fun start() {
 +        if (SERVER_URL.isBlank()) return
++        HippoCapes.start()
 +        Thread({
 +            while (true) {
 +                runCatching { beat() }.onFailure { LOGGER.debug("Presence check failed", it) }
-+                Thread.sleep(INTERVAL_MS)
++                synchronized(wake) { runCatching { wake.wait(INTERVAL_MS) } }
 +            }
 +        }, "Hippo Client presence").apply { isDaemon = true }.start()
++    }
++
++    /** Checks in again in a few seconds, so a cape change shows up quickly */
++    fun refreshSoon() {
++        Thread({
++            runCatching { Thread.sleep(2_000L) }
++            synchronized(wake) { wake.notifyAll() }
++        }, "Hippo Client presence wake").apply { isDaemon = true }.start()
 +    }
 +
 +    private fun beat() {
@@ -120,9 +501,25 @@ index 0000000..51ceb02
 +            .build()
 +        val response = http.send(request, HttpResponse.BodyHandlers.ofString())
 +        if (response.statusCode() != 200) return
-+        online = response.body().lineSequence()
-+            .mapNotNull { line -> runCatching { UUID.fromString(line.trim()) }.getOrNull() }
-+            .toSet()
++        // Each line: "uuid capeVersion frames frameMs preferOfficial"
++        val capes = HashMap<UUID, HippoCapes.Info>()
++        val ids = HashSet<UUID>()
++        for (line in response.body().lineSequence()) {
++            val parts = line.trim().split(' ')
++            val id = runCatching { UUID.fromString(parts[0]) }.getOrNull() ?: continue
++            ids += id
++            val version = parts.getOrNull(1)?.toLongOrNull() ?: 0L
++            if (version > 0L) {
++                capes[id] = HippoCapes.Info(
++                    version,
++                    parts.getOrNull(2)?.toIntOrNull() ?: 1,
++                    parts.getOrNull(3)?.toLongOrNull() ?: 100L,
++                    parts.getOrNull(4) == "1",
++                )
++            }
++        }
++        online = ids
++        HippoCapes.update(capes)
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt
@@ -263,10 +660,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..4eab1e6 100644
+index 2f844b9..7b85294 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,415 @@
+@@ -1,354 +1,453 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -708,10 +1105,47 @@ index 2f844b9..4eab1e6 100644
 +        PolyPlusConfig.brandedStartup = false
 +        PolyPlusConfig.vanillaOfferDismissed = true
 +        PolyPlusConfig.save()
-+        // OneConfig's own blue theme doesn't match Hippo; Catppuccin Mocha's lilac does
-+        runCatching { org.polyfrost.design.ui.theme.PolyTheme.activate(org.polyfrost.oneconfig.internal.ui.themes.CatppuccinMocha) }
 +        java.nio.file.Files.createDirectories(marker.parent)
 +        java.nio.file.Files.writeString(marker, "")
++    }
++
++    // Hippo's mods menu: Lunar-style, so smaller, darker and more see-through than OneConfig's
++    // default, with green for mods that are on. No welcome popup, and Minecraft's own button
++    // click instead of OneConfig's menu sounds. Applied once per install; players can change any
++    // of it afterwards in OneConfig's settings.
++    @OptIn(org.polyfrost.design.ui.ExperimentalDesignUiApi::class)
++    private fun hippoMenuLook() {
++        val marker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-menu-look-1")
++        if (java.nio.file.Files.exists(marker)) return
++        val oc = org.polyfrost.oneconfig.internal.OneConfigConfig::class.java
++        val themes = org.polyfrost.oneconfig.internal.ThemeConfig::class.java
++        hippoSet(oc, "showFirstLaunchMessage", false)
++        hippoSet(oc, "enableUIMenuSounds", false)
++        hippoSet(oc, "enableUISliderSounds", false)
++        hippoSet(oc, "enableUIAmbience", false)
++        hippoSet(oc, "enableUIMusicDucking", false)
++        hippoSet(oc, "enableUIClickSounds", true)
++        runCatching { org.polyfrost.oneconfig.internal.OneConfigConfig.INSTANCE?.save() }
++        runCatching { org.polyfrost.oneconfig.internal.ThemeConfig.selectSoundTheme(org.polyfrost.oneconfig.internal.ThemeConfig.SOUND_THEME_MINECRAFT) }
++        hippoSet(themes, "uiScale", 85f)
++        hippoSet(themes, "pageOpacity", 62f)
++        hippoSet(themes, "sidebarOpacity", 55f)
++        hippoSet(themes, "glowOpacity", 0f)
++        hippoSet(themes, "accentColor", org.polyfrost.compose.render.PolyColor(0xFF2FB35A.toInt()))
++        runCatching { org.polyfrost.oneconfig.internal.ui.themes.ThemeRegistry.activate(org.polyfrost.design.ui.internal.themes.PolyfrostedDark) }
++        runCatching { org.polyfrost.oneconfig.internal.ThemeConfig.INSTANCE?.save() }
++        java.nio.file.Files.createDirectories(marker.parent)
++        java.nio.file.Files.writeString(marker, "")
++    }
++
++    /** Sets one of OneConfig's settings both live and in its saved file */
++    private fun hippoSet(owner: Class<*>, name: String, value: Any) {
++        runCatching { owner.getField(name).set(null, value) }
++        runCatching {
++            val instance = owner.getField("INSTANCE").get(null) ?: return@runCatching
++            val property = instance.javaClass.getMethod("getProperty", String::class.java).invoke(instance, name) ?: return@runCatching
++            property.javaClass.methods.first { it.name == "setAs" && it.parameterCount == 1 }.invoke(property, value)
++        }
 +    }
 +
 +    fun initialize() {
@@ -740,6 +1174,7 @@ index 2f844b9..4eab1e6 100644
 +        step("default settings") { DefaultSettings.initialize() }
 +        step("hippo hud defaults") { HippoHudDefaults.initialize() }
 +        step("hippo menu reset") { hippoMenuReset() }
++        step("hippo menu look") { hippoMenuLook() }
 +        step("hippo presence") { HippoPresence.start() }
 +        step("pixel icons") { registerPolyPlusPixelIcons() }
 +        step("oneconfig ui") { PolyPlusOneConfigIntegration.register() }
@@ -1068,10 +1503,18 @@ index d669db0..a809d03 100644
                      )
                  } else {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-index 6e29458..efe2536 100644
+index 6e29458..3559aa2 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-@@ -36,7 +36,7 @@ import org.polyfrost.polyplus.client.social.SocialOverlay
+@@ -7,6 +7,7 @@ import org.polyfrost.oneconfig.api.config.v1.Config
+ import org.polyfrost.oneconfig.api.config.v1.ConfigManager
+ import org.polyfrost.oneconfig.api.config.v1.Tree
+ import org.polyfrost.compose.render.PolyColor
++import org.polyfrost.oneconfig.api.config.v1.annotations.Button
+ import org.polyfrost.oneconfig.api.config.v1.annotations.Color
+ import org.polyfrost.oneconfig.api.config.v1.annotations.Dropdown
+ import org.polyfrost.oneconfig.api.config.v1.annotations.Include
+@@ -36,7 +37,7 @@ import org.polyfrost.polyplus.client.social.SocialOverlay
  import java.nio.file.Files
  import java.nio.file.Path
  
@@ -1080,7 +1523,7 @@ index 6e29458..efe2536 100644
      @Transient
      private val LOGGER = LogManager.getLogger()
  
-@@ -79,6 +79,10 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -79,6 +80,10 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @JvmStatic @Include
      var animatiumItemPositionReset = false
  
@@ -1091,7 +1534,7 @@ index 6e29458..efe2536 100644
      @JvmStatic @Include
      var itemPhysicDefaultApplied = false
  
-@@ -98,23 +102,23 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -98,23 +103,23 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @JvmStatic
      @Switch(
          title = "Share Performance Stats",
@@ -1121,7 +1564,7 @@ index 6e29458..efe2536 100644
  
      @JvmStatic
      @Switch(
-@@ -132,8 +136,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -132,8 +137,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
  
      @JvmStatic
      @Switch(
@@ -1132,18 +1575,52 @@ index 6e29458..efe2536 100644
      )
      var oneConfigSection = true
  
-@@ -147,17 +151,13 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -146,18 +151,49 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+     @JvmStatic @Include
      var hudFirstAsked = false
  
++    @JvmStatic
++    @Include
++    var watermarkEnabled = true
++
++    @JvmStatic
++    @Button(
++        title = "Upload a cape",
++        description = "Pick a picture or GIF. Other Hippo players see it as your cape and elytra. A picture twice as wide as it is tall is used as a full cape texture.",
++        subcategory = "Capes",
++        text = "Choose file",
++    )
++    fun uploadHippoCape() = HippoCapes.pickAndUpload()
++
++    @JvmStatic
++    @Button(
++        title = "Remove my cape",
++        description = "Takes your Hippo cape down for everyone.",
++        subcategory = "Capes",
++        text = "Remove",
++    )
++    fun removeHippoCape() = HippoCapes.remove()
++
      @JvmStatic
--    @Switch(
+     @Switch(
 -        title = "OneClient Watermark",
 -        description = "Show the OneClient logo in inventories and options screens.",
 -        subcategory = "Watermark",
--    )
++        title = "Show my Minecraft cape instead",
++        description = "Other Hippo players see your official Minecraft cape rather than your Hippo cape.",
++        subcategory = "Capes",
++    )
++    var showOfficialCapeInstead = false
++
++    @JvmStatic
++    @Dropdown(
++        title = "Cape priority",
++        description = "Which cape you see on players who have both a Hippo cape and another cape.",
++        options = ["Hippo capes first", "Minecraft capes first"],
++        subcategory = "Capes",
+     )
 -    var watermarkEnabled = false
-+    @Include
-+    var watermarkEnabled = true
++    var capePriority = 0
  
      @JvmStatic
      @Switch(
@@ -1154,7 +1631,7 @@ index 6e29458..efe2536 100644
          subcategory = "Watermark",
      )
      var oneClientWindowTitle = true
-@@ -313,8 +313,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -313,8 +349,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
  
      @JvmStatic
      @Switch(
@@ -1165,7 +1642,7 @@ index 6e29458..efe2536 100644
      )
      var showPolyPlusIndicator = true
  
-@@ -373,7 +373,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -373,7 +409,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          category = "Multiplayer",
          subcategory = "Voice",
      )
@@ -1174,7 +1651,7 @@ index 6e29458..efe2536 100644
          PartyVoice.onPushToTalk(state)
          true
      }
-@@ -614,9 +614,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -614,9 +650,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Socials Menu",
          subcategory = "Keybinds",
@@ -1186,7 +1663,7 @@ index 6e29458..efe2536 100644
          if (state) {
              SocialOverlay.toggle()
          }
-@@ -626,7 +626,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -626,7 +662,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Emote Wheel",
          subcategory = "Keybinds",
@@ -1195,7 +1672,7 @@ index 6e29458..efe2536 100644
      )
      var emoteWheelKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          EmoteWheelKeybind.onKeybindState(state)
-@@ -648,7 +648,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -648,7 +684,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Join a duo emote someone asked you to do",
      )
@@ -1204,7 +1681,7 @@ index 6e29458..efe2536 100644
          DuoEmotes.onAcceptKey(state)
          true
      }
-@@ -658,7 +658,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -658,7 +694,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Say no to a duo emote someone asked you to do",
      )
@@ -1213,7 +1690,7 @@ index 6e29458..efe2536 100644
          DuoEmotes.onDeclineKey(state)
          true
      }
-@@ -666,7 +666,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -666,7 +702,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Open Wardrobe",
          subcategory = "Keybinds",
@@ -1222,7 +1699,7 @@ index 6e29458..efe2536 100644
      )
      var wardrobeKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          if (state) {
-@@ -716,12 +716,12 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -716,12 +752,12 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Tap to ping what you're looking at. Hold to choose a ping.",
      )
@@ -1413,6 +1890,23 @@ index f4a9806..439dada 100644
  
      @JvmStatic
      //? if = 1.8.9 {
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt
+index 765bc30..61791ab 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt
+@@ -52,7 +52,11 @@ object CapeResolver {
+     }
+ 
+     internal fun decide(target: CapeTarget, vanilla: VanillaCapeLookup, cache: CapeCache) {
+-        val order = CapeOrder.resolved()
++        // Hippo capes come first unless "Minecraft capes first" is picked in Hippo Client settings
++        val order = CapeOrder.resolved().let { all ->
++            if (org.polyfrost.polyplus.client.PolyPlusConfig.capePriority == 0) all.toList()
++            else listOf(CapeProvider.MOJANG) + all.filter { it != CapeProvider.MOJANG }
++        }
+         for (provider in order) {
+             if (!CapeOrder.isEnabled(provider)) continue
+             val source = CapeSources.of(provider) ?: continue
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticCatalog.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticCatalog.kt
 index 626edf7..7d0f013 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CosmeticCatalog.kt
@@ -1448,19 +1942,65 @@ index f2c0d88..09c5057 100644
              requestId,
              packet.code,
              players.size,
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/CapeProvider.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/CapeProvider.kt
+index 24476f8..cbc0b3d 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/CapeProvider.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/CapeProvider.kt
+@@ -1,7 +1,7 @@
+ package org.polyfrost.polyplus.client.cosmetics.capes
+ 
+ enum class CapeProvider(val id: String, val displayName: String) {
+-    POLYPLUS("polyplus", "PolyPlus"),
++    POLYPLUS("polyplus", "Hippo Client"),
+     MOJANG("mojang", "Minecraft"),
+     OPTIFINE("optifine", "OptiFine"),
+     MINECRAFT_CAPES("minecraftcapes", "MinecraftCapes"),
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/PolyPlusCapeSource.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/PolyPlusCapeSource.kt
-index ec1b6c8..6129727 100644
+index ec1b6c8..1bafc4e 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/PolyPlusCapeSource.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/capes/PolyPlusCapeSource.kt
-@@ -28,7 +28,7 @@ internal object PolyPlusCapeSource : ManagedCapeSource {
-     }
+@@ -1,36 +1,13 @@
+ package org.polyfrost.polyplus.client.cosmetics.capes
  
-     override suspend fun equip(id: String): Result<Unit> {
+-import org.polyfrost.polyplus.client.cosmetics.CapeResolver
+-import org.polyfrost.polyplus.client.cosmetics.CosmeticAssetCache
+-import org.polyfrost.polyplus.client.cosmetics.CosmeticCatalog
+-import org.polyfrost.polyplus.client.cosmetics.CosmeticService
+-import org.polyfrost.polyplus.client.network.http.responses.BodySlot
+-import org.polyfrost.polyplus.client.network.http.responses.CosmeticType
++import org.polyfrost.polyplus.client.HippoCapes
+ 
+-internal object PolyPlusCapeSource : ManagedCapeSource {
++/** Hippo's own capes, uploaded from Hippo Client settings > Capes */
++internal object PolyPlusCapeSource : CapeSource {
+     override val provider = CapeProvider.POLYPLUS
+-    override val tier = CapeTier.MANAGE
++    override val tier = CapeTier.VIEW_ONLY
+ 
+     override fun available(): Boolean = true
+ 
+-    override fun capeFor(target: CapeTarget): CapeLook {
+-        val texture = CosmeticAssetCache.getCapeTexture(target.id)
+-        if (texture != null) return CapeLook.Texture(texture)
+-        return if (CosmeticAssetCache.hasEngineCape(target.id)) CapeLook.Drawn else CapeLook.None
+-    }
+-
+-    override fun owned(): List<OwnedCape> {
+-        val equippedGroup = CosmeticCatalog.localEquipped().cape?.let { CosmeticCatalog.getCosmeticDefinition(it)?.groupId }
+-        return CosmeticCatalog.ownedCosmeticIds()
+-            .mapNotNull(CosmeticCatalog::getCosmeticDefinition)
+-            .filter { it.type == CosmeticType.Cape }
+-            .map { OwnedCape(provider, it.id.toString(), it.name, it.groupId == equippedGroup, CosmeticAssetCache.getCapeResource(it.id)) }
+-    }
+-
+-    override suspend fun equip(id: String): Result<Unit> {
 -        val cosmeticId = id.toIntOrNull() ?: return Result.failure(IllegalArgumentException("Unknown PolyPlus cape $id"))
-+        val cosmeticId = id.toIntOrNull() ?: return Result.failure(IllegalArgumentException("Unknown Hippo Client cape $id"))
-         return CosmeticService.equip(cosmeticId).also { CapeResolver.invalidate() }
-     }
- 
+-        return CosmeticService.equip(cosmeticId).also { CapeResolver.invalidate() }
+-    }
+-
+-    override suspend fun unequip(): Result<Unit> = CosmeticService.clearSlot(BodySlot.Cape).also { CapeResolver.invalidate() }
++    override fun capeFor(target: CapeTarget): CapeLook = HippoCapes.capeFor(target.id)
+ }
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/colors/CosmeticColors.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/colors/CosmeticColors.kt
 index 0dbf075..30eabcf 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/colors/CosmeticColors.kt
