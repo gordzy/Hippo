@@ -747,10 +747,10 @@ index 0000000..f27cb00
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoLauncherSettings.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoLauncherSettings.kt
 new file mode 100644
-index 0000000..a1eafb7
+index 0000000..1a5c061
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoLauncherSettings.kt
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,276 @@
 +package org.polyfrost.polyplus.client
 +
 +import com.google.gson.Gson
@@ -795,16 +795,24 @@ index 0000000..a1eafb7
 +            if (lastModified == -1L) {
 +                lastModified = 0L
 +                report(emptySet())
++                writeSchema()
 +            }
++            checkCommand()
 +            return
 +        }
++        checkCommand()
 +        val modified = Files.getLastModifiedTime(file).toMillis()
 +        if (modified == lastModified) return
 +        lastModified = modified
 +        val json = gson.fromJson(Files.readString(file), JsonObject::class.java) ?: return
 +        var changed = false
 +        for ((key, value) in json.entrySet()) {
-+            if (!value.isJsonPrimitive || !value.asJsonPrimitive.isBoolean) continue
++            if (!value.isJsonPrimitive) continue
++            if (key.startsWith(TREE_PREFIX)) {
++                if (setInTree(key, value.asJsonPrimitive)) changed = true
++                continue
++            }
++            if (!value.asJsonPrimitive.isBoolean) continue
 +            if (set(key, value.asBoolean)) changed = true
 +        }
 +        if (changed) {
@@ -812,6 +820,7 @@ index 0000000..a1eafb7
 +            CosmeticsRefresh.run()
 +        }
 +        report(json.keySet())
++        writeSchema()
 +    }
 +
 +    private fun target(key: String): Pair<Any, String>? {
@@ -852,6 +861,152 @@ index 0000000..a1eafb7
 +        for (key in keys + KNOWN) get(key)?.let { out.addProperty(key, it) }
 +        Files.createDirectories(dir)
 +        Files.writeString(dir.resolve("current-settings.json"), gson.toJson(out))
++    }
++
++    // ---- Every setting, for the launcher's "All settings" lists ----
++
++    private const val TREE_PREFIX = "tree:"
++
++    private fun configTree(owner: String): org.polyfrost.oneconfig.api.config.v1.Tree? {
++        if (owner !in allowed) return null
++        val instance = runCatching {
++            Class.forName("org.polyfrost.polyplus.client.$owner").getField("INSTANCE").get(null)
++        }.getOrNull() ?: return null
++        var type: Class<*>? = instance.javaClass
++        while (type != null) {
++            val field = runCatching { type.getDeclaredField("tree") }.getOrNull()
++            if (field != null) {
++                field.isAccessible = true
++                return field.get(instance) as? org.polyfrost.oneconfig.api.config.v1.Tree
++            }
++            type = type.superclass
++        }
++        return null
++    }
++
++    private fun walk(tree: org.polyfrost.oneconfig.api.config.v1.Tree, path: List<String>, out: MutableList<Pair<List<String>, org.polyfrost.oneconfig.api.config.v1.Property<*>>>) {
++        tree.onAll { id, node ->
++            when (node) {
++                is org.polyfrost.oneconfig.api.config.v1.Tree -> walk(node, path + id, out)
++                is org.polyfrost.oneconfig.api.config.v1.Property<*> -> out += (path + id) to node
++                else -> Unit
++            }
++        }
++    }
++
++    private fun kindOf(prop: org.polyfrost.oneconfig.api.config.v1.Property<*>): String? {
++        if (prop.getMetadata<Any>("hidden") == true) return null
++        val visualizer = prop.getMetadata<Any>("visualizer")?.javaClass?.simpleName ?: return null
++        val type = prop.type
++        return when (visualizer) {
++            "SwitchVisualizer", "CheckboxVisualizer" -> "switch".takeIf { type == java.lang.Boolean::class.java || type == java.lang.Boolean.TYPE }
++            "SliderVisualizer" -> "slider"
++            "NumberVisualizer" -> "number"
++            "DropdownVisualizer", "RadioVisualizer" -> "dropdown"
++            "TextVisualizer" -> "text".takeIf { type == String::class.java }
++            else -> null
++        }
++    }
++
++    private fun writeSchema() {
++        val configs = com.google.gson.JsonArray()
++        for (owner in allowed) {
++            val tree = configTree(owner) ?: continue
++            val props = mutableListOf<Pair<List<String>, org.polyfrost.oneconfig.api.config.v1.Property<*>>>()
++            runCatching { walk(tree, emptyList(), props) }
++            val settings = com.google.gson.JsonArray()
++            for ((path, prop) in props) {
++                val kind = kindOf(prop) ?: continue
++                val entry = JsonObject()
++                entry.addProperty("key", "$TREE_PREFIX$owner:${path.joinToString("/")}")
++                entry.addProperty("title", prop.title?.toString() ?: path.last())
++                prop.description?.toString()?.let { entry.addProperty("description", it) }
++                prop.getMetadata<Any>("category")?.let { entry.addProperty("category", it.toString()) }
++                prop.getMetadata<Any>("subcategory")?.let { entry.addProperty("subcategory", it.toString()) }
++                entry.addProperty("kind", kind)
++                when (val value = runCatching { prop.get() }.getOrNull()) {
++                    is Boolean -> entry.addProperty("value", value)
++                    is Number -> entry.addProperty("value", value)
++                    is String -> entry.addProperty("value", value)
++                    else -> {}
++                }
++                for (bound in listOf("min", "max", "step")) {
++                    (prop.getMetadata<Any>(bound) as? Number)?.let { entry.addProperty(bound, it) }
++                }
++                val options = prop.getMetadata<Any>("options")
++                val names = when (options) {
++                    is Array<*> -> options.map { it.toString() }
++                    is Iterable<*> -> options.map { it.toString() }
++                    else -> null
++                }
++                if (names != null) entry.add("options", com.google.gson.JsonArray().apply { names.forEach(::add) })
++                settings.add(entry)
++            }
++            if (settings.isEmpty) continue
++            val config = JsonObject()
++            config.addProperty("id", owner)
++            config.addProperty("title", tree.title?.toString() ?: owner)
++            config.add("settings", settings)
++            configs.add(config)
++        }
++        Files.createDirectories(dir)
++        Files.writeString(dir.resolve("settings-schema.json"), gson.toJson(configs))
++    }
++
++    private fun setInTree(key: String, value: com.google.gson.JsonPrimitive): Boolean {
++        val rest = key.removePrefix(TREE_PREFIX)
++        val owner = rest.substringBefore(':')
++        val path = rest.substringAfter(':', "").split('/').filter { it.isNotEmpty() }
++        if (path.isEmpty()) return false
++        val tree = configTree(owner) ?: return false
++        val prop = runCatching { tree.getProp(*path.toTypedArray()) }.getOrNull() ?: return false
++        if (kindOf(prop) == null) return false
++        val converted: Any = when (prop.type) {
++            java.lang.Boolean::class.java, java.lang.Boolean.TYPE -> if (value.isBoolean) value.asBoolean else return false
++            java.lang.Integer::class.java, Integer.TYPE -> if (value.isNumber) value.asInt else return false
++            java.lang.Float::class.java, java.lang.Float.TYPE -> if (value.isNumber) value.asFloat else return false
++            java.lang.Double::class.java, java.lang.Double.TYPE -> if (value.isNumber) value.asDouble else return false
++            java.lang.Long::class.java, java.lang.Long.TYPE -> if (value.isNumber) value.asLong else return false
++            String::class.java -> value.asString
++            else -> return false
++        }
++        if (runCatching { prop.get() }.getOrNull() == converted) return false
++        return runCatching { prop.setAs(converted) }.getOrDefault(false)
++    }
++
++    // ---- Things the launcher asks the game to open ----
++
++    private var lastCommand = -1L
++
++    /** `launcher-command.json`: {"id": n, "open": "hud"}. Only fresh commands run, once each */
++    private fun checkCommand() {
++        val file = dir.resolve("launcher-command.json")
++        if (!Files.exists(file)) return
++        val json = runCatching { gson.fromJson(Files.readString(file), JsonObject::class.java) }.getOrNull() ?: return
++        val id = json.get("id")?.takeIf { it.isJsonPrimitive }?.asLong ?: return
++        if (id == lastCommand) return
++        val first = lastCommand == -1L
++        lastCommand = id
++        // A command written before this game started is old news
++        if (first && System.currentTimeMillis() - id > 30_000L) return
++        when (json.get("open")?.asString) {
++            "hud" -> openHudEditor()
++            "settings" -> runCatching { org.polyfrost.polyplus.client.gui.PolyPlusOneConfigIntegration.openMods() }
++        }
++    }
++
++    private fun openHudEditor() {
++        runCatching {
++            val screen = Class.forName("org.polyfrost.oneconfig.internal.ui.compose.impls.HudEditorUIScreen")
++                .getMethod("open", java.lang.Boolean.TYPE)
++                .invoke(null, false) as net.minecraft.client.gui.screens.Screen
++            val mc = net.minecraft.client.Minecraft.getInstance()
++            //? if >= 26.2 {
++            mc.gui.setScreen(screen)
++            //?} else {
++            /*mc.setScreen(screen)
++            *///?}
++        }.onFailure { LOGGER.warn("Couldn't open the HUD editor for the launcher", it) }
 +    }
 +
 +    /** What the launcher's Mods tab lists, so it can show the game's values before anything is changed */

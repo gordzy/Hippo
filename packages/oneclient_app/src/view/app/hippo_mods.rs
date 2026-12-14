@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use freya::prelude::*;
 
-use crate::components::{IconType, ScrollArea, toggle_controlled};
+use crate::components::{Button, IconType, ScrollArea, TextInput, toggle_controlled};
 use crate::theme::{colors, text_size};
 use crate::view::app::settings::settings_row;
 
@@ -142,7 +142,90 @@ fn load() -> BTreeMap<String, bool> {
 }
 
 fn save(values: &BTreeMap<String, bool>) {
-    let Ok(json) = serde_json::to_vec_pretty(values) else {
+    // Keep every other setting already written, so the switches and "All settings" share one file
+    let mut all = read_all();
+    for (key, value) in values {
+        all.insert(key.clone(), serde_json::Value::Bool(*value));
+    }
+    write_all(&all);
+}
+
+fn read_all() -> serde_json::Map<String, serde_json::Value> {
+    oneclient_common::paths::shared_minecraft_dir()
+        .ok()
+        .and_then(|dir| std::fs::read(dir.join("config").join("hippo").join(LAUNCHER_FILE)).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn set_one(key: &str, value: serde_json::Value) {
+    let mut all = read_all();
+    all.insert(key.to_string(), value);
+    write_all(&all);
+}
+
+/// Asks a running game to open something; a game that isn't running ignores it
+fn send_command(open: &str) {
+    let id = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let json = serde_json::json!({ "id": id, "open": open }).to_string();
+    for dir in game_dirs() {
+        let hippo = dir.join("config").join("hippo");
+        let _ = std::fs::create_dir_all(&hippo).and_then(|()| std::fs::write(hippo.join("launcher-command.json"), &json));
+    }
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize)]
+struct SchemaSetting {
+    key: String,
+    title: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    subcategory: Option<String>,
+    kind: String,
+    #[serde(default)]
+    value: Option<serde_json::Value>,
+    #[serde(default)]
+    min: Option<f64>,
+    #[serde(default)]
+    max: Option<f64>,
+    #[serde(default)]
+    options: Option<Vec<String>>,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize)]
+struct SchemaConfig {
+    id: String,
+    title: String,
+    settings: Vec<SchemaSetting>,
+}
+
+/// Every Hippo setting, as the game last described them; empty until Hippo has run once
+fn load_schema() -> Vec<SchemaConfig> {
+    let Some(dir) = oneclient_common::paths::shared_minecraft_dir().ok() else {
+        return Vec::new();
+    };
+    let hippo = dir.join("config").join("hippo");
+    let mut configs: Vec<SchemaConfig> = std::fs::read(hippo.join("settings-schema.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    // What was changed here since the game last ran wins over what the game last reported
+    let pending = read_all();
+    for config in &mut configs {
+        for setting in &mut config.settings {
+            if let Some(value) = pending.get(&setting.key) {
+                setting.value = Some(value.clone());
+            }
+        }
+    }
+    configs
+}
+
+fn write_all(all: &serde_json::Map<String, serde_json::Value>) {
+    let Ok(json) = serde_json::to_vec_pretty(all) else {
         return;
     };
     for dir in game_dirs() {
@@ -199,11 +282,98 @@ impl Component for HippoMods {
         }
 
         body = body.child(
-            label()
-                .text("Each feature's full settings and the HUD editor are in game: press Right Shift.")
-                .font_size(text_size(12.))
-                .color(colors::fg_secondary()),
+            rect()
+                .vertical()
+                .spacing(8.)
+                .child(
+                    label()
+                        .text("HUD")
+                        .font_size(text_size(15.))
+                        .font_weight(FontWeight::SEMI_BOLD)
+                        .color(colors::fg_primary()),
+                )
+                .child(
+                    rect()
+                        .horizontal()
+                        .spacing(10.)
+                        .cross_align(Alignment::Center)
+                        .child(
+                            Button::new()
+                                .primary()
+                                .on_press(move |_| send_command("hud"))
+                                .child(label().text("Open the HUD editor")),
+                        )
+                        .child(
+                            Button::new()
+                                .secondary()
+                                .on_press(move |_| send_command("settings"))
+                                .child(label().text("Open settings in game")),
+                        ),
+                )
+                .child(
+                    label()
+                        .text("These open in the game while it's running.")
+                        .font_size(text_size(12.))
+                        .color(colors::fg_secondary()),
+                ),
         );
+
+        let schema = use_state(load_schema);
+        let mut open_config = use_state(|| None::<String>);
+        let configs = schema.read().clone();
+        if configs.is_empty() {
+            body = body.child(
+                label()
+                    .text("Every other setting shows up here after you start Hippo once.")
+                    .font_size(text_size(12.))
+                    .color(colors::fg_secondary()),
+            );
+        } else {
+            let mut list = rect().vertical().spacing(8.).child(
+                label()
+                    .text("All settings")
+                    .font_size(text_size(15.))
+                    .font_weight(FontWeight::SEMI_BOLD)
+                    .color(colors::fg_primary()),
+            );
+            for config in configs {
+                let id = config.id.clone();
+                let expanded = open_config.read().as_deref() == Some(id.as_str());
+                list = list.child(
+                    Button::new()
+                        .secondary()
+                        .on_press(move |_| {
+                            let now = open_config.read().as_deref() == Some(id.as_str());
+                            open_config.set(if now { None } else { Some(id.clone()) });
+                        })
+                        .child(label().text(format!(
+                            "{} {} ({} settings)",
+                            if expanded { "▾" } else { "▸" },
+                            config.title,
+                            config.settings.len()
+                        ))),
+                );
+                if expanded {
+                    let mut last_group: Option<String> = None;
+                    for setting in config.settings {
+                        if setting.subcategory != last_group {
+                            last_group = setting.subcategory.clone();
+                            if let Some(group) = &last_group {
+                                list = list.child(
+                                    label()
+                                        .text(group.clone())
+                                        .font_size(text_size(13.))
+                                        .font_weight(FontWeight::SEMI_BOLD)
+                                        .color(colors::fg_secondary()),
+                                );
+                            }
+                        }
+                        list = list.child(SettingRow { setting });
+                    }
+                }
+            }
+            body = body.child(list);
+        }
 
         rect()
             .vertical()
@@ -232,4 +402,119 @@ fn header() -> Element {
                 .color(colors::fg_secondary()),
         )
         .into_element()
+}
+
+#[derive(PartialEq)]
+struct SettingRow {
+    setting: SchemaSetting,
+}
+
+impl Component for SettingRow {
+    fn render(&self) -> impl IntoElement {
+        let setting = self.setting.clone();
+        let mut value = use_state(|| setting.value.clone().unwrap_or(serde_json::Value::Null));
+        let mut draft = use_state(|| match &setting.value {
+            Some(serde_json::Value::String(s)) => s.clone(),
+            Some(serde_json::Value::Number(n)) => n.to_string(),
+            _ => String::new(),
+        });
+        let key = setting.key.clone();
+
+        let control: Element = match setting.kind.as_str() {
+            "switch" => {
+                let on = value.read().as_bool().unwrap_or(false);
+                let key = key.clone();
+                let on_toggle: EventHandler<()> = (move |()| {
+                    set_one(&key, serde_json::Value::Bool(!on));
+                    value.set(serde_json::Value::Bool(!on));
+                })
+                .into();
+                toggle_controlled(on, on_toggle).into_element()
+            }
+            "dropdown" => {
+                let options = setting.options.clone().unwrap_or_default();
+                let index = value.read().as_i64().unwrap_or(0).max(0) as usize;
+                let shown = options.get(index).cloned().unwrap_or_else(|| index.to_string());
+                let key = key.clone();
+                let count = options.len().max(1);
+                Button::new()
+                    .secondary()
+                    .on_press(move |_| {
+                        let next = ((index + 1) % count) as i64;
+                        set_one(&key, serde_json::Value::from(next));
+                        value.set(serde_json::Value::from(next));
+                    })
+                    .child(label().text(format!("{shown}  ▸")))
+                    .into_element()
+            }
+            "slider" | "number" => {
+                let key = key.clone();
+                let (min, max) = (setting.min, setting.max);
+                let whole = value.read().as_i64().is_some() && !value.read().to_string().contains('.');
+                TextInput::new(draft)
+                    .compact()
+                    .on_submit(move |text: String| {
+                        let Ok(mut number) = text.trim().parse::<f64>() else { return };
+                        if let Some(min) = min {
+                            number = number.max(min);
+                        }
+                        if let Some(max) = max {
+                            number = number.min(max);
+                        }
+                        let json = if whole {
+                            serde_json::Value::from(number.round() as i64)
+                        } else {
+                            serde_json::Value::from(number)
+                        };
+                        set_one(&key, json.clone());
+                        draft.set(json.to_string());
+                        value.set(json);
+                    })
+                    .into_element()
+            }
+            _ => {
+                let key = key.clone();
+                TextInput::new(draft)
+                    .compact()
+                    .on_submit(move |text: String| {
+                        set_one(&key, serde_json::Value::String(text.clone()));
+                        value.set(serde_json::Value::String(text));
+                    })
+                    .into_element()
+            }
+        };
+
+        let range = match (setting.kind.as_str(), setting.min, setting.max) {
+            ("slider" | "number", Some(min), Some(max)) => format!(" ({min} to {max}, press Enter)"),
+            ("slider" | "number" | "text", _, _) => " (press Enter)".to_string(),
+            _ => String::new(),
+        };
+
+        rect()
+            .horizontal()
+            .width(Size::fill())
+            .spacing(12.)
+            .padding(Gaps::new_symmetric(6., 12.))
+            .cross_align(Alignment::Center)
+            .child(
+                rect()
+                    .vertical()
+                    .width(Size::flex(1.))
+                    .spacing(2.)
+                    .child(
+                        label()
+                            .text(format!("{}{range}", setting.title))
+                            .font_size(text_size(13.))
+                            .color(colors::fg_primary()),
+                    )
+                    .maybe_child(setting.description.clone().filter(|d| !d.is_empty()).map(|d| {
+                        label()
+                            .text(d)
+                            .font_size(text_size(11.))
+                            .color(colors::fg_secondary())
+                            .into_element()
+                    })),
+            )
+            .child(rect().width(Size::px(200.)).main_align(Alignment::End).child(control))
+    }
 }
