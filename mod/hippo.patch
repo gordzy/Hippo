@@ -122,10 +122,18 @@ index f3aebce..fac2d85 100644
      public void polyplus$rebuildFeaturedServers() {
          var self = (MultiplayerServerListWidget) (Object) this;
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/cosmetics/MixinCapeLayer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/cosmetics/MixinCapeLayer.java
-index 824bd50..eacab78 100644
+index 824bd50..bccc38c 100644
 --- a/src/main/java/org/polyfrost/polyplus/mixin/client/cosmetics/MixinCapeLayer.java
 +++ b/src/main/java/org/polyfrost/polyplus/mixin/client/cosmetics/MixinCapeLayer.java
-@@ -43,6 +43,10 @@ public abstract class MixinCapeLayer {
+@@ -5,6 +5,7 @@ package org.polyfrost.polyplus.mixin.client.cosmetics;
+ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+ import net.minecraft.resources.Identifier;
++import org.polyfrost.polyplus.client.PolyPlusConfig;
+ import org.polyfrost.polyplus.client.cosmetics.CachedCape;
+ import org.polyfrost.polyplus.client.cosmetics.CosmeticAssetCache;
+ import org.polyfrost.polyplus.client.cosmetics.render.CapeLayers;
+@@ -43,6 +44,10 @@ public abstract class MixinCapeLayer {
      @Unique
      private RenderType polyplus$glow;
  
@@ -136,11 +144,11 @@ index 824bd50..eacab78 100644
      //? if >= 1.21.11 {
      @WrapMethod(method = "submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/client/renderer/entity/state/AvatarRenderState;FF)V")
      private void polyplus$followRoot(PoseStack poseStack, SubmitNodeCollector collector, int light, AvatarRenderState state, float yRot, float xRot, Operation<Void> original) {
-@@ -64,16 +68,22 @@ public abstract class MixinCapeLayer {
+@@ -64,16 +69,22 @@ public abstract class MixinCapeLayer {
      private RenderType polyplus$capeType(Identifier texture, Operation<RenderType> original) {
          CachedCape cape = CosmeticAssetCache.capeForTexture(texture);
          polyplus$glow = CapeLayers.glowType(cape);
-+        hippo$bright = org.polyfrost.polyplus.client.PolyPlusConfig.getFullBrightHippoCapes()
++        hippo$bright = PolyPlusConfig.getFullBrightHippoCapes()
 +            && "polyplus".equals(texture.getNamespace()) && texture.getPath().contains("cape/hippo_");
          return cape != null ? CapeLayers.capeType(texture, cape) : original.call(texture);
      }
@@ -160,14 +168,22 @@ index 824bd50..eacab78 100644
      *///?}
      //? if >= 1.21.11 {
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/lobby/MixinMinecraft.java b/src/main/java/org/polyfrost/polyplus/mixin/client/lobby/MixinMinecraft.java
-index bd35a2f..215f8e5 100644
+index bd35a2f..9411b6a 100644
 --- a/src/main/java/org/polyfrost/polyplus/mixin/client/lobby/MixinMinecraft.java
 +++ b/src/main/java/org/polyfrost/polyplus/mixin/client/lobby/MixinMinecraft.java
-@@ -25,6 +25,7 @@ public class MixinMinecraft {
+@@ -6,6 +6,7 @@ import net.minecraft.client.Minecraft;
+ import net.minecraft.client.gui.screens.Screen;
+ import net.minecraft.client.main.GameConfig;
+ import net.minecraft.client.multiplayer.ClientLevel;
++import org.polyfrost.polyplus.client.HippoCapes;
+ import org.polyfrost.polyplus.client.lobby.LobbyCapture;
+ import org.polyfrost.polyplus.client.lobby.LobbyScene;
+ import org.polyfrost.polyplus.client.lobby.StartupOverlay;
+@@ -25,6 +26,7 @@ public class MixinMinecraft {
      @Inject(method = "runTick", at = @At("HEAD"))
      private void polyplus$stepLobbyClock(boolean advanceGameTime, CallbackInfo ci) {
          LobbyScene.onFrameStart();
-+        org.polyfrost.polyplus.client.HippoCapes.onFrame();
++        HippoCapes.onFrame();
      }
  
      //? if >= 26.2 {
