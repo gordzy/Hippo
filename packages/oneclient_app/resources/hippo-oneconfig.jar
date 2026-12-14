@@ -1,0 +1,2 @@
+Placeholder. CI replaces this with Hippo's OneConfig build from mod/oneconfig.patch.
+A file this small is ignored at runtime, so a build without it keeps Polyfrost's OneConfig.

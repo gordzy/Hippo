@@ -3,6 +3,8 @@
 //! - `hippo-mod.jar`, Hippo's build of the in-game mod, stands in for the upstream PolyPlus jar.
 //!   PolyPlus stays listed in the package database and its switch still decides whether an
 //!   in-game mod loads at all; only the file the game sees changes.
+//! - `hippo-oneconfig.jar`, Hippo's build of OneConfig (same mod id), stands in for Polyfrost's
+//!   OneConfig jar so its menus can be changed directly. Only swapped in when it's actually shipped.
 //! - `e4mc.jar` lets the host share a world opened to LAN through a public address. It is left
 //!   out when the instance already has its own copy, since Fabric refuses two mods with one id.
 //!
@@ -17,6 +19,7 @@ use oneclient_common::paths;
 use crate::LauncherResult;
 
 const HIPPO_MOD: &str = "hippo-mod.jar";
+const HIPPO_ONECONFIG: &str = "hippo-oneconfig.jar";
 const E4MC: &str = "e4mc.jar";
 const MC_VERSION: &str = "1.21.11";
 /// A placeholder ships in the repository so packaging works without the real jar.
@@ -55,8 +58,10 @@ pub(crate) async fn prepare(
     }
 
     let hippo_mod = shipped(HIPPO_MOD);
+    let hippo_oneconfig = shipped(HIPPO_ONECONFIG);
     let e4mc = shipped(E4MC);
     let plan = plan(mod_files, hippo_mod.is_some(), e4mc.is_some());
+    let oneconfig_plan = plan_oneconfig(mod_files, hippo_oneconfig.is_some());
 
     let mut replaced = HashSet::new();
     if plan.install_hippo_mod
@@ -66,6 +71,15 @@ pub(crate) async fn prepare(
         match copy_in(source, &folder, HIPPO_MOD).await {
             Ok(()) => replaced = plan.replaced,
             Err(err) => tracing::warn!(%err, "failed to install the Hippo in-game mod"),
+        }
+    }
+    if !oneconfig_plan.is_empty()
+        && let Some(source) = &hippo_oneconfig
+    {
+        // If ours can't be written Polyfrost's stays, so the game still has a settings menu
+        match copy_in(source, &folder, HIPPO_ONECONFIG).await {
+            Ok(()) => replaced.extend(oneconfig_plan),
+            Err(err) => tracing::warn!(%err, "failed to install Hippo's OneConfig"),
         }
     }
     if plan.install_e4mc
@@ -99,6 +113,15 @@ fn plan(mod_files: &[String], have_hippo_mod: bool, have_e4mc: bool) -> Plan {
             && !mod_files.iter().any(|name| is_e4mc(name)),
         replaced: if install_hippo_mod { replaced } else { HashSet::new() },
     }
+}
+
+/// Polyfrost's OneConfig jars to leave out when Hippo's own is shipped. Two copies of one mod id
+/// would stop Fabric from starting the game, so it's all or nothing.
+fn plan_oneconfig(mod_files: &[String], have_hippo_oneconfig: bool) -> HashSet<String> {
+    if !have_hippo_oneconfig {
+        return HashSet::new();
+    }
+    mod_files.iter().filter(|name| is_upstream_oneconfig(name)).cloned().collect()
 }
 
 async fn copy_in(source: &Path, folder: &Path, name: &str) -> LauncherResult<()> {
@@ -141,6 +164,11 @@ fn is_upstream(file_name: &str) -> bool {
     name.starts_with("polyplus") && name.ends_with(".jar")
 }
 
+fn is_upstream_oneconfig(file_name: &str) -> bool {
+    let name = file_name.to_ascii_lowercase();
+    name.starts_with("oneconfig") && name.ends_with(".jar")
+}
+
 fn is_fabric_api(file_name: &str) -> bool {
     let name = file_name.to_ascii_lowercase();
     name.starts_with("fabric-api") && name.ends_with(".jar")
@@ -181,6 +209,17 @@ mod tests {
         let without_polyplus = plan(&files(&["sodium.jar"]), true, false);
         assert!(!without_polyplus.install_hippo_mod);
         assert!(without_polyplus.replaced.is_empty());
+    }
+
+    #[test]
+    fn hippo_oneconfig_replaces_polyfrosts_only_when_shipped() {
+        let mods = files(&["OneConfig-1.11.2+1.21.11-fabric.jar", "polyplus-2.6.2.jar", "sodium.jar"]);
+        assert_eq!(
+            plan_oneconfig(&mods, true),
+            HashSet::from(["OneConfig-1.11.2+1.21.11-fabric.jar".to_owned()])
+        );
+        assert!(plan_oneconfig(&mods, false).is_empty());
+        assert!(!is_upstream_oneconfig("oneconfig-notes.txt"));
     }
 
     #[test]

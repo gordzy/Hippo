@@ -1,0 +1,298 @@
+diff --git a/buildSrc/src/main/kotlin/OneConfigSetupPlugin.kt b/buildSrc/src/main/kotlin/OneConfigSetupPlugin.kt
+index 314c9be..7ea726c 100644
+--- a/buildSrc/src/main/kotlin/OneConfigSetupPlugin.kt
++++ b/buildSrc/src/main/kotlin/OneConfigSetupPlugin.kt
+@@ -57,7 +57,7 @@ fun scopedMaven(url: String, vararg groups: String) = maven(url) {
+             scopedMaven("https://repo.hypixel.net/repository/Hypixel/", "net.hypixel")
+             scopedMaven("https://maven.deftu.dev/releases", "dev.deftu")
+             scopedMaven("https://maven.notenoughupdates.org/releases/", "org.notenoughupdates")
+-            scopedMaven("https://maven.teamresourceful.com/repository/maven-releases", "com.teamresourceful")
++            scopedMaven("https://maven.teamresourceful.com/repository/maven-public/", "com.teamresourceful")
+             scopedMaven("https://maven.isxander.dev/releases", "dev.isxander")
+             scopedMaven("https://api.modrinth.com/maven", "maven.modrinth") // some yacl versions only exist here and not on the official repo
+             scopedMaven("https://jitpack.io", "com.github")
+diff --git a/gradle/common/1.21.11.versions.toml b/gradle/common/1.21.11.versions.toml
+index 0dc7fcc..1926221 100644
+--- a/gradle/common/1.21.11.versions.toml
++++ b/gradle/common/1.21.11.versions.toml
+@@ -1,11 +1,8 @@
+ [versions]
+ minecraft = "1.21.11"
+ 
+-rconfig = "3.9.1"
+ 
+ [libraries]
+ 
+-rconfig = { module = "com.teamresourceful.resourcefulconfig:resourcefulconfig-common-1.21.9", version.ref = "rconfig"}
+ 
+-[bundles]
+-common-compat = ["rconfig"]
+\ No newline at end of file
++[bundles]
+\ No newline at end of file
+diff --git a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
+index 574e57c..9d7fc72 100644
+--- a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
++++ b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
+@@ -1530,7 +1530,7 @@ public fun getPoppinsFontName(): String {
+         return if (textItalic) "$base-italic" else base
+     }
+ 
+-    private var _showBackground: MutableState<Boolean> = mutableStateOf(true)
++    private var _showBackground: MutableState<Boolean> = mutableStateOf(false)
+     public var showBackground: Boolean get() = _showBackground.value; set(v) { _showBackground.put(v) }
+ 
+     private var _bgColor: MutableState<Int> = mutableStateOf(0x80000000.toInt())
+@@ -1542,7 +1542,7 @@ public fun getPoppinsFontName(): String {
+     private var _bgChromaSpeed: MutableState<Float> = mutableStateOf(1f)
+     public var bgChromaSpeed: Float get() = _bgChromaSpeed.value; set(v) { _bgChromaSpeed.put(v) }
+ 
+-    private var _bgRadius: MutableState<Float> = mutableStateOf(4f)
++    private var _bgRadius: MutableState<Float> = mutableStateOf(0f)
+     public var bgRadius: Float get() = _bgRadius.value; set(v) { _bgRadius.put(v) }
+ 
+     private var _mergeBackground: MutableState<Boolean> = mutableStateOf(true)
+@@ -1604,13 +1604,13 @@ public fun getPoppinsFontName(): String {
+     private var _textChromaSpeed: MutableState<Float> = mutableStateOf(1f)
+     public var textChromaSpeed: Float get() = _textChromaSpeed.value; set(v) { _textChromaSpeed.value = v }
+ 
+-    private var _showShadow: MutableState<Boolean> = mutableStateOf(false)
++    private var _showShadow: MutableState<Boolean> = mutableStateOf(true)
+     public var showShadow: Boolean get() = _showShadow.value; set(v) { _showShadow.value = v }
+ 
+     private var _fullShadow: MutableState<Boolean> = mutableStateOf(false)
+     public var fullShadow: Boolean get() = _fullShadow.value; set(v) { _fullShadow.value = v }
+ 
+-    private var _shadowColor: MutableState<Int> = mutableStateOf(0x40000000)
++    private var _shadowColor: MutableState<Int> = mutableStateOf(0xCC000000.toInt())
+     public var shadowColor: Int get() = _shadowColor.value; set(v) { _shadowColor.value = v }
+ 
+     private var _shadowChroma: MutableState<Boolean> = mutableStateOf(false)
+diff --git a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/HudStyle.kt b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/HudStyle.kt
+index 3172ac0..c974b77 100644
+--- a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/HudStyle.kt
++++ b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/HudStyle.kt
+@@ -15,14 +15,14 @@
+ public data class HudStyle(
+     public val font: Font = Font.Minecraft,
+     public val textColor: PolyColor = PolyColor(0xFFFFFFFF.toInt()),
+-    public val shadow: Boolean = false,
+-    public val shadowColor: PolyColor = PolyColor(0x40000000),
+-    public val background: Boolean = true,
++    public val shadow: Boolean = true,
++    public val shadowColor: PolyColor = PolyColor(0xCC000000.toInt()),
++    public val background: Boolean = false,
+     public val backgroundColor: PolyColor = PolyColor(0x80000000.toInt()),
+     public val border: Boolean = false,
+     public val borderColor: PolyColor = PolyColor(0xFF000000.toInt()),
+     public val borderSize: Float = 1f,
+-    public val radius: Float = 4f,
++    public val radius: Float = 0f,
+     public val padding: Float = 4f,
+     public val scale: Float = 1f,
+     public val textScale: Float = 1f,
+@@ -44,14 +44,14 @@ public data class HudStyle(
+     public constructor(
+         font: Font = Font.Minecraft,
+         textColor: PolyColor = PolyColor(0xFFFFFFFF.toInt()),
+-        shadow: Boolean = false,
+-        shadowColor: PolyColor = PolyColor(0x40000000),
++        shadow: Boolean = true,
++        shadowColor: PolyColor = PolyColor(0xCC000000.toInt()),
+         background: Boolean = true,
+         backgroundColor: PolyColor = PolyColor(0x80000000.toInt()),
+         border: Boolean = false,
+         borderColor: PolyColor = PolyColor(0xFF000000.toInt()),
+         borderSize: Float = 1f,
+-        radius: Float = 4f,
++        radius: Float = 0f,
+         padding: Float = 4f,
+         scale: Float = 1f,
+         textScale: Float = 1f,
+diff --git a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt
+index 2cc2161..45cd1a4 100644
+--- a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt
++++ b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt
+@@ -95,17 +95,12 @@
+ import org.polyfrost.design.ui.components.reorderOverlay
+ import org.polyfrost.design.ui.components.reorderableItem
+ import org.polyfrost.design.ui.internal.components.Icon
+-import org.polyfrost.design.ui.internal.components.accentSheen
+ import org.polyfrost.design.ui.internal.components.canRenderIcon
+-import org.polyfrost.design.ui.internal.components.glassHover
+-import org.polyfrost.design.ui.internal.components.polyGlassSurface
+ import org.polyfrost.design.ui.internal.components.rememberInteractionSource
+ import org.polyfrost.design.ui.internal.themes.Accent
+-import org.polyfrost.design.ui.internal.themes.AccentBrush
+ import org.polyfrost.design.ui.internal.themes.AccentEnd
+ import org.polyfrost.design.ui.internal.themes.LocalTheme
+ import org.polyfrost.design.ui.internal.themes.concentric
+-import org.polyfrost.design.ui.internal.themes.contrastRatio
+ import org.polyfrost.design.ui.internal.themes.cornerRadiusOrNull
+ import org.polyfrost.oneconfig.api.config.v1.Config
+ import org.polyfrost.oneconfig.api.config.v1.Tree
+@@ -582,13 +577,18 @@ private fun Modifier.dropSlotOutline(favorite: Boolean, alpha: () -> Float): Mod
+ private const val HEADER_CONTENT_TYPE = "header"
+ private const val CARD_CONTENT_TYPE = "card"
+ 
+-private val ModCardFooterHeight = 36.dp
++
++// Hippo Client: Lunar-style card footer
++private val HippoOptionsHeight = 22.dp
++private val HippoStateHeight = 26.dp
++private val HippoFooterTextSize = 12.sp
++private val HippoEnabledGreen = Color(0xFF2FB35A)
++private val HippoDisabledRed = Color(0xFFD13B3B)
+ 
+ private val ModCardNameSize = 14.sp
+ 
+ private val ModCardGlowHeight = 50.dp
+ 
+-private val ModCardInsetFooterInset = 6.dp
+ 
+ private val ModCardToggleDot = 6.dp
+ private val ModCardToggleRing = 12.dp
+@@ -633,12 +633,7 @@ fun ModCard(
+             }
+         }
+     }
+-    val footerAccent by Motion.animateFloatAsState(if (enabled) 1f else 0f)
+     val insetFooter = theme.insetModFooter
+-    val insetFooterShape = theme.modCardShape.concentric(ModCardInsetFooterInset)
+-    val footerTextColor by Motion.animateColorAsState(
+-        if (enabled) (if (insetFooter && contrastRatio(theme.textColor, Accent) >= 3f) theme.textColor else theme.accentTextColor) else theme.textColor.copy(alpha = 0.75f)
+-    )
+     val glowStrength by Motion.animateFloatAsState(if (enabled) 0.5f else 0f)
+     val navigation = LocalShell.current.navigation
+     val open = { openModCard(mod, navigation) }
+@@ -655,7 +650,7 @@ fun ModCard(
+     }
+ 
+     Card(
+-        modifier = modifier.fillMaxWidth().height(140.dp)
++        modifier = modifier.fillMaxWidth().height(166.dp)
+             .then(
+                 if (interactive) {
+                     // cards never take focus, otherwise they slide in from off screen when scrolled back into view
+@@ -687,7 +682,17 @@ fun ModCard(
+                 if (preview != null) {
+                     preview(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp))
+                 } else if (icon != null) {
+-                    Icon(icon, color = theme.textColor, modifier = Modifier.size(48.dp))
++                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
++                        Text(
++                            mod.title,
++                            color = theme.textColor,
++                            fontSize = ModCardNameSize,
++                            lineHeight = 16.sp,
++                            textAlign = TextAlign.Center,
++                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
++                        )
++                        Icon(icon, color = theme.textColor, modifier = Modifier.size(40.dp))
++                    }
+                 } else {
+                     Text(
+                         remember(mod.title) { mod.title.asRenderText() },
+@@ -698,52 +703,74 @@ fun ModCard(
+                     )
+                 }
+             }
++            // Hippo Client: Lunar-style footer, an OPTIONS bar over a green ENABLED / red DISABLED bar
++            val optionsInteractions = rememberInteractionSource()
+             Box(
+                 modifier = Modifier
+-                    .then(
+-                        if (insetFooter) {
+-                            Modifier
+-                                .padding(start = 5.dp, end = 5.dp, bottom = 5.dp)
+-                                .glassHover(insetFooterShape, pull = 0.75.dp)
+-                                .polyGlassSurface(insetFooterShape)
+-                                .clip(insetFooterShape)
+-                        } else {
+-                            Modifier
+-                        },
+-                    )
+                     .fillMaxWidth()
+-                    .heightIn(min = ModCardFooterHeight)
+-                    .background(theme.textColor.copy(alpha = 0.08f * (1f - footerAccent)))
+-                    .background(AccentBrush, alpha = footerAccent)
+-                    .accentSheen(alpha = footerAccent)
++                    .heightIn(min = HippoOptionsHeight)
++                    .background(theme.textColor.copy(alpha = 0.10f))
+                     .then(
+-                        if (toggle != null && interactive && !locked) {
++                        if (interactive) {
+                             Modifier
+                                 .focusProperties { canFocus = false }
+                                 .control(
+-                                    mod.title.asRenderText(),
+-                                    flip,
+-                                    role = A11yRole.Switch,
+-                                    checked = enabled,
++                                    "Options",
++                                    open,
++                                    role = A11yRole.Button,
+                                     indication = false,
+-                                    interactionSource = footerInteractions,
++                                    interactionSource = optionsInteractions,
+                                 )
+                         } else {
+                             Modifier
+                         },
+-                    )
+-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+-                contentAlignment = Alignment.Center
++                    ),
++                contentAlignment = Alignment.Center,
+             ) {
+                 Text(
+-                    mod.title,
+-                    color = footerTextColor,
+-                    fontSize = ModCardNameSize,
+-                    lineHeight = 16.sp,
++                    "OPTIONS",
++                    color = theme.textColor.copy(alpha = 0.85f),
++                    fontSize = HippoFooterTextSize,
++                    lineHeight = 14.sp,
+                     textAlign = TextAlign.Center,
+                     modifier = Modifier.fillMaxWidth(),
+                 )
+             }
++            if (toggle != null) {
++                val stateColor by Motion.animateColorAsState(if (enabled) HippoEnabledGreen else HippoDisabledRed)
++                Box(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .heightIn(min = HippoStateHeight)
++                        .background(stateColor)
++                        .then(
++                            if (interactive && !locked) {
++                                Modifier
++                                    .focusProperties { canFocus = false }
++                                    .control(
++                                        mod.title.asRenderText(),
++                                        flip,
++                                        role = A11yRole.Switch,
++                                        checked = enabled,
++                                        indication = false,
++                                        interactionSource = footerInteractions,
++                                    )
++                            } else {
++                                Modifier
++                            },
++                        ),
++                    contentAlignment = Alignment.Center,
++                ) {
++                    Text(
++                        if (enabled) "ENABLED" else "DISABLED",
++                        color = Color.White,
++                        fontSize = HippoFooterTextSize,
++                        lineHeight = 14.sp,
++                        textAlign = TextAlign.Center,
++                        modifier = Modifier.fillMaxWidth(),
++                    )
++                }
++            }
+         }
+ 
+         if (LocalTheme.current.shadowEnabled && !insetFooter) {
