@@ -22,7 +22,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: mod-out
-          key: hippo-mod-${{ env.POLYPLUS_COMMIT }}-${{ hashFiles('mod/hippo.patch', '.github/workflows/mod.yml') }}
+          key: hippo-mod-${{ env.POLYPLUS_COMMIT }}-${{ hashFiles('mod/hippo.patch', 'mod/resources/**', '.github/workflows/mod.yml') }}
 
       - if: steps.jar.outputs.cache-hit != 'true'
         uses: actions/setup-java@v4
@@ -48,6 +48,9 @@ jobs:
           rm src/main/resources/natives/libEOSSDK-Mac-Shipping.dylib src/main/resources/natives/libEOSSDK-Linux-Shipping.so src/main/resources/natives/EOSSDK-Win64-Shipping.dll
           # Hippo leaves out world hosting and the lobby, so their library and sounds stay out of the jar
           rm -r src/main/resources/assets/polyplus/sounds src/main/resources/assets/polyplus/sounds.json
+          # Hippo's own files kept outside the patch because they're large: the built-in backgrounds
+          mkdir -p src/main/resources/assets/polyplus
+          cp -r ../mod/resources/hippo src/main/resources/assets/polyplus/
 
       - name: Build
         if: steps.jar.outputs.cache-hit != 'true'
