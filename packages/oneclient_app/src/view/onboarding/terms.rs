@@ -17,7 +17,7 @@ use crate::theme::{colors, rounded, text_size};
 use crate::ui::border_all_color;
 use crate::view::onboarding::{onboarding_illustration, onboarding_page, step_heading};
 
-const HIPPO_NOTICE: &str = "**Hippo Client** is a free, unofficial Minecraft client made by popper. It's based on OneLauncher and PolyPlus by Polyfrost, under the GPL-3.0 licence.\n\nA few parts use other services, and their own terms apply to those parts:\n\n- Signing in uses Microsoft, through Polyfrost's sign-in app\n- Minecraft and its versions come from Mojang and Polyfrost\n- Mods download from Modrinth\n\nHippo Client doesn't collect or send any data about you or your PC.\n\nHippo Client isn't affiliated with Mojang, Microsoft, Polyfrost or Lunar Client.";
+const HIPPO_NOTICE: &str = "**Hippo Client** is a free, unofficial Minecraft client made by popper. It's based on OneLauncher and PolyPlus by Polyfrost, under the GPL-3.0 licence.\n\nA few parts use other services, and their own terms apply to those parts:\n\n- Signing in uses Microsoft, through Polyfrost's sign-in app\n- Minecraft and its versions come from Mojang and Polyfrost\n- Mods download from Modrinth\n\nWhile you play, the game tells Hippo's own server your Minecraft ID once a minute, so other Hippo players can see your hippo badge. It's forgotten a few minutes after you stop playing. Nothing else about you or your PC is collected or sent.\n\nHippo Client isn't affiliated with Mojang, Microsoft, Polyfrost or Lunar Client.";
 
 #[derive(Clone, Copy, PartialEq)]
 enum LegalTab {
