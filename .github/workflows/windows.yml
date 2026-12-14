@@ -6,8 +6,10 @@ permissions:
 jobs:
   mod:
     uses: ./.github/workflows/mod.yml
+  oneconfig:
+    uses: ./.github/workflows/oneconfig.yml
   build:
-    needs: mod
+    needs: [mod, oneconfig]
     runs-on: windows-latest
     timeout-minutes: 90
     # Fat LTO with one codegen unit runs the runner out of memory while linking the app.
@@ -34,6 +36,16 @@ jobs:
           jars=(hippo-mod/*.jar)
           [ "${#jars[@]}" -eq 1 ] || { echo "expected one mod jar, found: ${jars[*]}"; exit 1; }
           cp "${jars[0]}" packages/oneclient_app/resources/hippo-mod.jar
+      - uses: actions/download-artifact@v4
+        with:
+          name: HippoClient-oneconfig-1.21.11
+          path: hippo-oneconfig
+      - name: Ship Hippo's OneConfig with the app
+        shell: bash
+        run: |
+          jars=(hippo-oneconfig/*.jar)
+          [ "${#jars[@]}" -eq 1 ] || { echo "expected one OneConfig jar, found: ${jars[*]}"; exit 1; }
+          cp "${jars[0]}" packages/oneclient_app/resources/hippo-oneconfig.jar
       - name: Ship e4mc
         shell: bash
         run: |
