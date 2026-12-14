@@ -359,7 +359,7 @@ pub async fn import_game_dir(
         polyio::copy_dir(&src, &dest, IMPORT_EXCLUDE_TOP).await?;
     }
 
-    // Mods go into the Hippo instance (switched off) rather than the shared folder
+    // Mods go into the 1.21.11 instance (switched off) rather than the shared folder
     if oneclient.is_none() {
         crate::hippo_essentials::stage_mods(&src).await;
         crate::hippo_essentials::adopt_imported_mods(state).await;

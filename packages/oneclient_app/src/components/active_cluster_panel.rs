@@ -96,7 +96,7 @@ impl Component for ActiveClusterPanel {
             } else {
                 version
             };
-            parts.extend(metadata.map(|m| m.name.clone()));
+            let _ = metadata;
             (title, parts.join(" · "))
         };
         let cluster_id = cluster.id;

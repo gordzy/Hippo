@@ -806,14 +806,9 @@ impl Component for LineSidebar {
     fn render(&self) -> impl IntoElement {
         let metadata = use_version_metadata(Some(self.major), self.key, Some(self.loader));
 
-        let mut sidebar = self.base.clone();
-        if let Some(metadata) = metadata {
-            if !self.has_own_name {
-                sidebar.title = metadata.name;
-            }
-            sidebar.description = sidebar.description.or(metadata.long_description);
-        }
-        sidebar
+        // Hippo shows the plain version number, not Mojang's update names ("Tricky Trials")
+        let _ = (metadata, self.has_own_name);
+        self.base.clone()
     }
 }
 

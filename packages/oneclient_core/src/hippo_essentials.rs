@@ -166,47 +166,53 @@ async fn install_one(
     Ok(())
 }
 
-/// What the instance Hippo makes for you is called
-pub const HIPPO_INSTANCE_NAME: &str = "Hippo 1.21.11";
+/// The separate instance earlier Hippo versions made. It's folded into the
+/// main 1.21.11 instance and removed, so there's only one to pick.
+pub const OLD_HIPPO_INSTANCE_NAME: &str = "Hippo 1.21.11";
 
-/// Gives every install one ready-made Hippo instance: 1.21.11 Fabric with the
-/// essentials. The instance OneClient provisions from its bundles is left alone,
-/// so nothing anyone already has changes under them.
+/// Things from the old instance's own folder that now live in the shared game
+/// folder. Anything already there wins, so nothing the player has is overwritten.
+const SHARED_ITEMS: &[&str] = &[
+    "saves", "resourcepacks", "shaderpacks", "screenshots", "schematics", "config",
+    "options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat",
+];
+
+/// The 1.21.11 instance Hippo plays: the one made from the bundles
+async fn main_instance(state: &Arc<LauncherState>) -> Option<oneclient_cluster::Cluster> {
+    state.clusters.list().await.ok()?.into_iter().find(|c| {
+        c.kind == oneclient_db::models::ClusterKind::OneClient && c.mc_version == HIPPO_MC_VERSION
+    })
+}
+
+/// Runs once at start-up: moves anything in the old "Hippo 1.21.11" instance
+/// into the main 1.21.11 instance (worlds, packs and settings to the shared
+/// folder, mods switched off), then removes the old one. Its folder goes to
+/// the launcher's trash rather than being deleted outright.
 pub async fn ensure_hippo_instance(state: &Arc<LauncherState>) {
     if state.settings.read().hippo_instance_created {
         return;
     }
+    // Made from the bundles once they've synced; tried again next start until then
+    let Some(main) = main_instance(state).await else {
+        return;
+    };
 
-    let exists = state
-        .clusters
-        .list()
-        .await
-        .is_ok_and(|clusters| clusters.iter().any(|c| c.name == HIPPO_INSTANCE_NAME));
-
-    if !exists {
-        let global = state.settings.read().global_game_settings.clone();
-        let options = oneclient_cluster::CreateClusterOptions::new(
-            HIPPO_INSTANCE_NAME.to_string(),
-            HIPPO_MC_VERSION.to_string(),
-            GameLoader::Fabric,
-        )
-        .kind(oneclient_db::models::ClusterKind::Modded)
-        .user_created(true);
-        match state.clusters.create(&global, options).await {
-            Ok(cluster) => {
-                tracing::info!(cluster_id = cluster.id, "created the Hippo instance");
-                state
-                    .services
-                    .events
-                    .signal(oneclient_events::Signal::ClustersChanged);
-                install(state, cluster.id).await;
-            }
-            Err(err) => {
-                // Tried again next start
-                tracing::warn!(%err, "could not create the Hippo instance");
-                return;
-            }
+    let old = state.clusters.list().await.ok().and_then(|clusters| {
+        clusters.into_iter().find(|c| {
+            c.name == OLD_HIPPO_INSTANCE_NAME && c.kind != oneclient_db::models::ClusterKind::OneClient
+        })
+    });
+    if let Some(old) = old {
+        if let Err(err) = fold_into(&old, &main).await {
+            // Leave the old instance alone and try again next start
+            tracing::warn!(%err, "could not move the old Hippo instance into 1.21.11");
+            return;
         }
+        match state.clusters.delete(old.id, true).await {
+            Ok(()) => tracing::info!("folded the old Hippo instance into 1.21.11"),
+            Err(err) => tracing::warn!(%err, "could not remove the old Hippo instance"),
+        }
+        state.services.events.signal(oneclient_events::Signal::ClustersChanged);
     }
 
     adopt_imported_mods(state).await;
@@ -216,8 +222,49 @@ pub async fn ensure_hippo_instance(state: &Arc<LauncherState>) {
         crate::settings::store::save_current_settings_and_apply(&state.services, &state.settings)
             .await
     {
-        tracing::warn!(%err, "could not save that the Hippo instance exists");
+        tracing::warn!(%err, "could not save that the Hippo instance is set up");
     }
+}
+
+async fn fold_into(
+    old: &oneclient_cluster::Cluster,
+    main: &oneclient_cluster::Cluster,
+) -> anyhow::Result<()> {
+    let from = oneclient_common::paths::cluster_dir(&old.folder_name)?;
+    if !from.is_dir() {
+        return Ok(());
+    }
+    let to = oneclient_common::paths::cluster_game_dir(&main.folder_name, main.kind.is_isolated())?;
+    polyio::create_dir_all(&to).await?;
+    for item in SHARED_ITEMS {
+        let src = from.join(item);
+        if src.is_dir() {
+            merge_dir(&src, &to.join(item)).await?;
+        } else if src.is_file() && !to.join(item).exists() {
+            polyio::write(to.join(item), polyio::read(&src).await?).await?;
+        }
+    }
+    // Its mods join the staged imports and go into 1.21.11 switched off
+    stage_mods(&from).await;
+    Ok(())
+}
+
+/// Copies what `to` doesn't have yet, one level down: whole worlds, packs and config files
+async fn merge_dir(from: &std::path::Path, to: &std::path::Path) -> anyhow::Result<()> {
+    polyio::create_dir_all(to).await?;
+    for entry in std::fs::read_dir(from)?.flatten() {
+        let dest = to.join(entry.file_name());
+        if dest.exists() {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            polyio::copy_dir(&path, &dest, &[]).await?;
+        } else {
+            polyio::write(&dest, polyio::read(&path).await?).await?;
+        }
+    }
+    Ok(())
 }
 
 fn staging_dir() -> Option<std::path::PathBuf> {
@@ -252,7 +299,7 @@ fn mod_jars(game_dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     jars
 }
 
-/// Keeps the mods from an imported folder until there's a Hippo instance to put them in
+/// Keeps the mods from an imported folder until 1.21.11 exists to put them in
 pub async fn stage_mods(game_dir: &std::path::Path) {
     let jars = mod_jars(game_dir);
     let Some(staging) = staging_dir().filter(|_| !jars.is_empty()) else {
@@ -272,15 +319,13 @@ pub async fn stage_mods(game_dir: &std::path::Path) {
     }
 }
 
-/// Moves staged mods into the Hippo instance, switched off: they were made for
+/// Moves staged mods into the 1.21.11 instance, switched off: they were made for
 /// another setup and may clash with the essentials, so the player picks which to use
 pub async fn adopt_imported_mods(state: &Arc<LauncherState>) {
     let Some(staging) = staging_dir().filter(|dir| dir.is_dir()) else {
         return;
     };
-    let Some(cluster) = state.clusters.list().await.ok().and_then(|clusters| {
-        clusters.into_iter().find(|c| c.name == HIPPO_INSTANCE_NAME)
-    }) else {
+    let Some(cluster) = main_instance(state).await else {
         return;
     };
     let files: Vec<_> = std::fs::read_dir(&staging)
@@ -293,15 +338,22 @@ pub async fn adopt_imported_mods(state: &Arc<LauncherState>) {
         return;
     }
     let ctx = state.services.content();
+    // What 1.21.11 already has stays as it is, so an essential that was also in the
+    // imported folder isn't switched off
+    let had: std::collections::HashSet<String> =
+        oneclient_db::dao::artifact::list_cluster_artifacts_detailed(&ctx.db, cluster.id)
+            .await
+            .map(|rows| rows.into_iter().map(|r| r.hash).collect())
+            .unwrap_or_default();
     match PackageStore::import_local_files(&files, cluster.id, &ctx).await {
         Ok(report) => {
-            for row in &report.imported {
+            for row in report.imported.iter().filter(|row| !had.contains(&row.hash)) {
                 let _ = oneclient_content::bundles::set_artifact_enabled_to(
                     cluster.id, &row.hash, false, &ctx,
                 )
                 .await;
             }
-            tracing::info!(count = report.imported.len(), "imported mods into the Hippo instance");
+            tracing::info!(count = report.imported.len(), "imported mods into 1.21.11");
             let _ = polyio::remove_dir_all(&staging).await;
             state
                 .services

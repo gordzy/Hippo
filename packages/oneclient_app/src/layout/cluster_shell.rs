@@ -176,7 +176,7 @@ impl Component for ClusterShell {
         );
 
         let header = cluster.as_ref().map(|cluster| {
-            let loader_version = format!("{} {}", cluster.mc_loader, cluster.mc_version);
+            let loader_version = cluster.mc_version.clone();
             let description = cluster.description.clone().filter(|d| !d.trim().is_empty());
             let title = if cluster.has_own_name() {
                 cluster.name.clone()
@@ -186,9 +186,8 @@ impl Component for ClusterShell {
             let subtitle = if cluster.user_created {
                 description.unwrap_or(loader_version)
             } else {
-                description
-                    .or_else(|| metadata.and_then(|m| m.long_description))
-                    .unwrap_or_else(|| cluster.name.clone())
+                let _ = &metadata;
+                description.unwrap_or_else(|| "Hippo Client".to_string())
             };
             cluster_header(
                 title,

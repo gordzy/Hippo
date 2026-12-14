@@ -672,7 +672,7 @@ fn miniature(theme: &Theme, pixel: bool, dense: bool) -> Element {
                 .spacing(3.)
                 .child(text("Survival", body_size, palette.text.0))
                 .maybe_child((!dense).then(|| {
-                    text("26.1 Fabric", meta_size, palette.text_secondary.0).into_element()
+                    text("1.21.11", meta_size, palette.text_secondary.0).into_element()
                 })),
         )
         .child(play_button(theme, pixel, dense));
