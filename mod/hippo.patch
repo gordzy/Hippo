@@ -3360,33 +3360,50 @@ index 7aed22e..b80f8ea 100644
      @JvmStatic
      fun switchToPolyPlusMenu() = switchTo(MainMenuChoice.POLYPLUS)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
-index e940642..c98d85b 100644
+index e940642..5044b59 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
-@@ -16,6 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
+@@ -16,6 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
  import androidx.compose.foundation.layout.height
  import androidx.compose.foundation.layout.padding
  import androidx.compose.foundation.text.BasicText
 +import androidx.compose.foundation.interaction.collectIsHoveredAsState
 +import androidx.compose.foundation.layout.offset
 +import androidx.compose.ui.draw.drawBehind
++import androidx.compose.ui.graphics.drawscope.clipRect
 +import androidx.compose.ui.geometry.Offset
 +import androidx.compose.ui.geometry.Size
 +import androidx.compose.ui.graphics.RectangleShape
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.collectAsState
  import androidx.compose.runtime.getValue
-@@ -161,7 +167,8 @@ internal fun MenuPlayerPreview(modifier: Modifier) {
+@@ -161,7 +168,24 @@ internal fun MenuPlayerPreview(modifier: Modifier) {
              verticalAnchor = 1.0f,
              initialYaw = MENU_PREVIEW_YAW,
              live = true,
 -            bottomFadeFraction = 1f - spec.fadeStart,
 +            // Standing still like Essential's, still draggable to turn
 +            autoSpin = false,
++        )
++    }
++}
++
++/** The title screen's player: tall enough for the whole body and the cape */
++@Composable
++internal fun HippoFullPlayerPreview(modifier: Modifier) {
++    Box(modifier = modifier.height(400.dp)) {
++        PlayerPreview(
++            Modifier.fillMaxWidth().height(400.dp),
++            source = PlayerPreviewSource.LocalLive,
++            modelScale = 0.62f,
++            verticalAnchor = 0.98f,
++            initialYaw = MENU_PREVIEW_YAW,
++            live = true,
++            autoSpin = false,
          )
      }
  }
-@@ -331,19 +338,54 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
+@@ -331,19 +355,72 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
  @Composable
  internal fun Modifier.menuButtonFrost(): Modifier = sceneFrost(ButtonDefaults.shape)
  
@@ -3402,14 +3419,31 @@ index e940642..c98d85b 100644
 +    trailing: @Composable () -> Unit = {},
 +) {
 +    val hovered by interactionSource.collectIsHoveredAsState()
-+    // Flat, see-through and dark like BatMod's menu, lightening smoothly on hover
-+    val fill by animateColorAsState(if (hovered) Color(0x80505050) else Color(0x66000000), tween(160))
-+    val edge by animateColorAsState(if (hovered) Color(0x66FFFFFF) else Color(0x1AFFFFFF), tween(160))
++    // BatMod's hover: the button fades paler, the text turns yellow, and a white diagonal line
++    // slides across while hovered, sliding back when the cursor leaves
++    val fill by animateColorAsState(if (hovered) Color(0x99787878) else Color(0x66000000), tween(180))
++    val edge by animateColorAsState(if (hovered) Color(0x80FFFFFF) else Color(0x1AFFFFFF), tween(180))
++    val textColor by animateColorAsState(if (hovered) Color(0xFFFFFF55) else Color.White, tween(180))
++    val sweep by androidx.compose.animation.core.animateFloatAsState(if (hovered) 1f else 0f, tween(420))
 +    Box(
 +        modifier
 +            .height(44.dp)
 +            .drawBehind {
 +                drawRect(fill)
++                if (sweep > 0f) {
++                    // A slanted white bar travelling from the left edge to the right
++                    val slant = size.height * 0.6f
++                    val bar = 6.dp.toPx()
++                    val x = -slant - bar + sweep * (size.width + slant + bar)
++                    val path = androidx.compose.ui.graphics.Path().apply {
++                        moveTo(x + slant, 0f)
++                        lineTo(x + slant + bar, 0f)
++                        lineTo(x + bar, size.height)
++                        lineTo(x, size.height)
++                        close()
++                    }
++                    clipRect { drawPath(path, Color(0x99FFFFFF)) }
++                }
 +                val line = 1.dp.toPx()
 +                drawRect(edge, Offset.Zero, Size(size.width, line))
 +                drawRect(edge, Offset(0f, size.height - line), Size(size.width, line))
@@ -3423,8 +3457,9 @@ index e940642..c98d85b 100644
 +        Box(Modifier.align(Alignment.CenterStart)) { leading() }
 +        val style = MenuButtonLabel.copy(fontSize = 18.sp)
 +        Box(Modifier.align(Alignment.Center)) {
-+            Text(label, modifier = Modifier.offset(x = 2.dp, y = 2.dp), color = Color(0xFF3F3F3F), style = style, maxLines = 1, softWrap = false)
-+            Text(label, color = Color.White, style = style, maxLines = 1, softWrap = false)
++            // A strong, dark shadow so the text reads over any background
++            Text(label, modifier = Modifier.offset(x = 2.dp, y = 2.dp), color = Color(0xE0101010), style = style, maxLines = 1, softWrap = false)
++            Text(label, color = textColor, style = style, maxLines = 1, softWrap = false)
 +        }
 +        Box(Modifier.align(Alignment.CenterEnd)) { trailing() }
 +    }
@@ -3450,7 +3485,7 @@ index e940642..c98d85b 100644
          if (badge != null) {
              StatusDot(BadgeTone.Accent, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), size = 8.dp)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..a429b3d 100644
+index e30762d..348eb5f 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -2,6 +2,9 @@
@@ -3463,10 +3498,33 @@ index e30762d..a429b3d 100644
  import org.polyfrost.design.ui.a11y.Motion
  import androidx.compose.animation.AnimatedVisibility
  import androidx.compose.animation.animateColorAsState
-@@ -399,24 +402,18 @@ private fun MainMenu(
+@@ -360,6 +363,9 @@ private class MenuActions(
+     val connect: (ServerData) -> Unit,
+ )
+ 
++private const val HIPPO_TITLE_GUI_SCALE = 3f
++private const val HIPPO_TITLE_BOOST = 1.1f
++
+ internal fun mcGuiScale(): Int = Minecraft.getInstance().window.guiScale.toInt()
+ 
+ @Composable
+@@ -378,7 +384,10 @@ private fun MainMenu(
+         CompositionLocalProvider(LocalGlassRegistry provides glass, LocalRootSize provides rootSize) {
+             BoxWithConstraints(Modifier.fillMaxSize()) {
+                 val containFit = minOf(maxWidth.value / BASE_WIDTH, maxHeight.value / BASE_HEIGHT)
+-                val scale = MenuScale.scale(containFit, guiScale / REFERENCE_GUI_SCALE * GUI_DENSITY_TRIM)
++                // Hippo: the title screen always looks the way it does at GUI scale 3, a touch larger,
++                // whatever GUI scale or menu size is picked; it only shrinks to fit a small window
++                val hippoBase = HIPPO_TITLE_GUI_SCALE / REFERENCE_GUI_SCALE * GUI_DENSITY_TRIM * HIPPO_TITLE_BOOST
++                val scale = minOf(containFit, hippoBase).let { if (it.isFinite() && it > 0f) it else 1f }
+                 val safeScale = usableScale(scale)
+                 val innerWidth = maxWidth.value / safeScale
+                 val innerHeight = maxHeight.value / safeScale
+@@ -398,25 +407,20 @@ private fun MainMenu(
+                     val sideTop = ((innerHeight - BASE_HEIGHT) / 2f + COLUMN_INSET).coerceAtLeast(0f).dp
                      val swapped = PolyPlusMainMenuConfig.swapMainMenuSideColumns
                      val quickplaySide = if (swapped) Alignment.TopEnd else Alignment.TopStart
-                     val previewSide = if (swapped) Alignment.TopStart else Alignment.TopEnd
+-                    val previewSide = if (swapped) Alignment.TopStart else Alignment.TopEnd
 -                    Column(
 -                        modifier = Modifier
 -                            .align(quickplaySide)
@@ -3478,6 +3536,8 @@ index e30762d..a429b3d 100644
 -                            LeftColumn(Modifier, quickplay, pingTick, actions)
 -                        }
 -                    }
++                    // Hippo: the player stands on the left, like Essential's
++                    val previewSide = if (swapped) Alignment.TopEnd else Alignment.TopStart
 +                    // Hippo: no quickplay or featured servers
                      RightColumn(
                          Modifier
@@ -3494,26 +3554,29 @@ index e30762d..a429b3d 100644
                      WindowControls(
                          Modifier.align(Alignment.TopEnd).padding(horizontal = edgeX(16f), vertical = edgeY(16f)),
                          actions,
-@@ -462,36 +459,46 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
+@@ -462,36 +466,50 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
  
  @Composable
  private fun CenterColumn(modifier: Modifier, actions: MenuActions) {
 -    Column(modifier = modifier.width(440.dp), horizontalAlignment = Alignment.CenterHorizontally) {
 -        MainLogo()
 -        Spacer(Modifier.height(16.dp))
-+    // Fades and rises in when the menu opens, BatMod style
++    // Only the logo moves: it slides down into place when the game opens and each time you come
++    // back to this screen. The buttons are there straight away.
 +    var shown by remember { mutableStateOf(false) }
 +    LaunchedEffect(Unit) { shown = true }
 +    val intro by animateFloatAsState(
 +        if (shown) 1f else 0f,
-+        tween(450),
++        tween(500, easing = androidx.compose.animation.core.FastOutSlowInEasing),
 +    )
 +    Column(
-+        modifier = modifier
-+            .width(460.dp)
-+            .graphicsLayer { alpha = intro; translationY = (1f - intro) * 24f },
++        modifier = modifier.width(460.dp),
 +        horizontalAlignment = Alignment.CenterHorizontally,
 +    ) {
++        Column(
++            Modifier.graphicsLayer { alpha = intro; translationY = (1f - intro) * -60f * density },
++            horizontalAlignment = Alignment.CenterHorizontally,
++        ) {
          Box(contentAlignment = Alignment.Center) {
 -            Text("ONECLIENT", modifier = Modifier.offset(y = 3.dp), color = PolyTheme.current.onMediaShadow.copy(alpha = WORDMARK_SHADOW_ALPHA), style = PolyTheme.current.typography.body.copy(fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), textAlign = TextAlign.Center)
 -            Text("ONECLIENT", color = PolyTheme.current.onMedia, style = PolyTheme.current.typography.body.copy(fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), textAlign = TextAlign.Center)
@@ -3532,19 +3595,20 @@ index e30762d..a429b3d 100644
 +            Text("HIPPO CLIENT", modifier = Modifier.offset(x = 4.dp, y = 4.dp), color = Color(0xFF3F3F3F), style = title, maxLines = 1, softWrap = false)
 +            Text("HIPPO CLIENT", color = Color.White, style = title, maxLines = 1, softWrap = false)
 +        }
++        }
 +        Spacer(Modifier.height(36.dp))
 +        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 +            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 +                PillButton("Singleplayer", "", Modifier.weight(1f), actions.singleplayer)
 +                PillButton("Multiplayer", "", Modifier.weight(1f), actions.multiplayer)
-+            }
-+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-+                PillButton("Options", "", Modifier.weight(1f), actions.settings)
-+                PillButton("Mods", "", Modifier.weight(1f), actions.mods)
              }
 -            Row(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
 -                PillButton("Settings", ASSETS + "settings-02.svg", Modifier.weight(1f), actions.settings)
 -                PillButton("Mods", "settings", Modifier.weight(1f), actions.mods)
++            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                PillButton("Options", "", Modifier.weight(1f), actions.settings)
++                PillButton("Mods", "", Modifier.weight(1f), actions.mods)
++            }
 +            actions.realms?.let { realms ->
 +                PillButton("Realms", "", Modifier.fillMaxWidth(), realms)
              }
@@ -3563,7 +3627,7 @@ index e30762d..a429b3d 100644
  @Composable
  private fun LeftColumn(
      modifier: Modifier,
-@@ -570,25 +577,14 @@ private fun serverStatusText(server: ServerData): String {
+@@ -570,25 +588,16 @@ private fun serverStatusText(server: ServerData): String {
  }
  
  @Composable
@@ -3574,7 +3638,7 @@ index e30762d..a429b3d 100644
          verticalArrangement = Arrangement.spacedBy(14.dp),
          horizontalAlignment = Alignment.CenterHorizontally,
      ) {
-         MenuPlayerPreview(Modifier.fillMaxWidth())
+-        MenuPlayerPreview(Modifier.fillMaxWidth())
 -        if (!PolyPlusMainMenuConfig.hideMainMenuAltManager) {
 -            AccountPill(onClick = onAccounts)
 -        }
@@ -3587,11 +3651,14 @@ index e30762d..a429b3d 100644
 -        if (!PolyPlusMainMenuConfig.hideMainMenuCosmetics) {
 -            WardrobePill(Modifier.fillMaxWidth())
 -        }
++        // The whole player, head to feet, with their cape showing
++        HippoFullPlayerPreview(Modifier.fillMaxWidth())
++        PillButton("Capes", "", Modifier.fillMaxWidth(), onClick = { org.polyfrost.polyplus.client.HippoCapes.pickAndUpload() })
 +        // Hippo Client has no world hosting or socials
      }
  }
  
-@@ -613,14 +609,8 @@ private fun ModIntegrationBar(
+@@ -613,14 +622,8 @@ private fun ModIntegrationBar(
  
  @Composable
  private fun WindowControls(modifier: Modifier, actions: MenuActions) {
@@ -3607,7 +3674,7 @@ index e30762d..a429b3d 100644
          MenuIconButton(ASSETS + "x-close.svg", "Quit game", danger = true, onClick = actions.quit)
      }
  }
-@@ -716,8 +706,7 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
+@@ -716,8 +719,7 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
              verticalAlignment = Alignment.CenterVertically,
              horizontalArrangement = Arrangement.spacedBy(8.dp),
          ) {
@@ -3617,7 +3684,7 @@ index e30762d..a429b3d 100644
          }
          CopyrightText(
              screen,
-@@ -754,21 +743,7 @@ private fun EdgePinnedPill(
+@@ -754,21 +756,7 @@ private fun EdgePinnedPill(
      leading: @Composable () -> Unit,
      trailing: @Composable () -> Unit,
  ) {
