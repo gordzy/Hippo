@@ -11,7 +11,7 @@ use crate::layout::SettingsShell;
 use crate::view::{
     NotFound, Relocating, Startup,
     app::{
-        Clusters, Debug, HippoMods, Home, Stats,
+        Clusters, Debug, HippoMods, HippoSkins, Home, Stats,
         browser::{Browser, BrowserPackage},
         cluster::{
             ClusterDataPacks, ClusterLitematica, ClusterLogs, ClusterMods, ClusterOverview,
@@ -70,6 +70,8 @@ pub enum Route {
             Clusters {},
             #[route("/app/mods")]
             HippoMods {},
+            #[route("/app/skins")]
+            HippoSkins {},
 
             #[layout(ClusterShell)]
                 #[route("/app/clusters/:cluster_id")]
@@ -176,6 +178,7 @@ impl Route {
             Route::BrowserPackage { .. } => t("oneclient.routes.browser_package"),
             Route::Stats { .. } => t("oneclient.routes.stats"),
             Route::HippoMods { .. } => t("oneclient.routes.hippo_mods"),
+            Route::HippoSkins { .. } => t("oneclient.routes.hippo_skins"),
             Route::Debug { .. } => t("oneclient.routes.debug"),
             Route::SettingsAppearance { .. } => t("oneclient.routes.settings_appearance"),
             Route::SettingsThemeEditor { .. } => t("oneclient.routes.settings_theme_editor"),

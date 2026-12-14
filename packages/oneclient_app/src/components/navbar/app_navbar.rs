@@ -164,6 +164,12 @@ fn navbar_center(is_small: bool) -> impl IntoElement {
             over_art,
         })
         .child(NavLink {
+            active: route == Route::HippoSkins {},
+            target: NavTarget::Skins,
+            nav_label: t("oneclient.components.navbar.skins"),
+            over_art,
+        })
+        .child(NavLink {
             active: route == Route::HippoMods {},
             target: NavTarget::Mods,
             nav_label: t("oneclient.components.navbar.mods"),
@@ -179,6 +185,8 @@ enum NavTarget {
     Versions,
     /// Hippo's built-in features
     Mods,
+    /// Skins and capes
+    Skins,
 }
 
 #[derive(PartialEq)]
@@ -249,6 +257,9 @@ impl Component for NavLink {
                     // Hippo: instances live on their own page, Home doesn't scroll into it
                     NavTarget::Versions => {
                         let _ = RouterContext::get().push(Route::Clusters {});
+                    }
+                    NavTarget::Skins => {
+                        let _ = RouterContext::get().push(Route::HippoSkins {});
                     }
                     NavTarget::Mods => {
                         let _ = RouterContext::get().push(Route::HippoMods {});
