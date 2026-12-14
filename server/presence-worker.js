@@ -9,30 +9,30 @@
 // Deploying: paste this into the hippo worker's code editor on Cloudflare and Deploy. It needs
 // the D1 binding DB (database "hippo") and the R2 binding CAPES (bucket "hippo-capes").
 //
-// Capes: a game uploads a ready-made cape sheet (PNG) to /cape/upload. Uploads prove who they're
-// from the same way Minecraft servers check players: the game tells Mojang it's joining a made-up
-// server ID, and this server asks Mojang whether that player really did. Anyone can download a
-// cape from /cape/<uuid>.png.
+// Capes: a game uploads a ready-made Hippo cape file (frames already cropped) to /cape/upload,
+// signed with the player's Mojang-issued chat key (see verify). Anyone can download a cape from
+// /cape/<uuid>.hcap.
 //
 // Limits so the free plans are never exceeded:
 //   - stored capes stop being accepted past 9.5 GB in total (R2's free storage is 10 GB)
-//   - one cape file is at most 3 MB
+//   - one cape file is at most 20 MB
 //   - each player can upload or change cape settings 10 times a day
 //   - downloads only go through this worker, so they're capped by its free 100,000 requests a day
 
 const SEEN_FOR_MS = 3 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STORAGE_CAP_BYTES = 9.5 * 1024 * 1024 * 1024;
-const MAX_CAPE_BYTES = 3 * 1024 * 1024;
+const MAX_CAPE_BYTES = 20 * 1024 * 1024;
 const DAILY_CHANGES = 10;
-const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
+// Hippo cape files start with "HCAP"
+const CAPE_MAGIC = [0x48, 0x43, 0x41, 0x50];
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/beat" && request.method === "POST") return await beat(request, env);
-      const cape = url.pathname.match(/^\/cape\/([0-9a-f-]{36})\.png$/i);
+      const cape = url.pathname.match(/^\/cape\/([0-9a-f-]{36})\.hcap$/i);
       if (cape && request.method === "GET") return await download(cape[1].toLowerCase(), env);
       if (url.pathname === "/cape/upload" && request.method === "POST") return await upload(request, env);
       if (url.pathname === "/cape/remove" && request.method === "POST") return await remove(request, env);
@@ -65,23 +65,22 @@ async function beat(request, env) {
 }
 
 async function download(id, env) {
-  const object = await env.CAPES.get("capes/" + id + ".png");
+  const object = await env.CAPES.get("capes/" + id + ".hcap");
   if (!object) return text("no cape", 404);
   return new Response(object.body, {
-    headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=300" },
+    headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=300" },
   });
 }
 
 async function upload(request, env) {
-  const id = await verify(request);
-  if (!id) return text("couldn't confirm your Minecraft account", 401);
-  if (!(await spendChange(id, env))) return text("too many cape changes today, try again tomorrow", 429);
-
   const length = Number(request.headers.get("Content-Length") || 0);
-  if (length > MAX_CAPE_BYTES) return text("cape file too big", 413);
+  if (length > MAX_CAPE_BYTES) return text("cape file too big (20 MB max)", 413);
   const body = new Uint8Array(await request.arrayBuffer());
-  if (body.length === 0 || body.length > MAX_CAPE_BYTES) return text("cape file too big", 413);
-  if (!PNG_MAGIC.every((b, i) => body[i] === b)) return text("not a PNG", 415);
+  if (body.length === 0 || body.length > MAX_CAPE_BYTES) return text("cape file too big (20 MB max)", 413);
+  const id = await verify(request, "/cape/upload", body, env);
+  if (!id) return text("could not confirm your Minecraft account", 401);
+  if (!(await spendChange(id, env))) return text("too many cape changes today, try again tomorrow", 429);
+  if (!CAPE_MAGIC.every((b, i) => body[i] === b)) return text("not a Hippo cape file", 415);
 
   const frames = clamp(Number(request.headers.get("X-Frames") || 1), 1, 64);
   const frameMs = clamp(Number(request.headers.get("X-Frame-Ms") || 100), 50, 5000);
@@ -91,7 +90,7 @@ async function upload(request, env) {
   const after = (total?.total ?? 0) - (existing?.size ?? 0) + body.length;
   if (after > STORAGE_CAP_BYTES) return text("cape storage is full", 507);
 
-  await env.CAPES.put("capes/" + id + ".png", body, { httpMetadata: { contentType: "image/png" } });
+  await env.CAPES.put("capes/" + id + ".hcap", body, { httpMetadata: { contentType: "application/octet-stream" } });
   const now = Date.now();
   await env.DB.prepare(
     "INSERT INTO capes (id, frames, frame_ms, prefer_official, updated, size) VALUES (?1, ?2, ?3, 0, ?4, ?5) ON CONFLICT(id) DO UPDATE SET frames = ?2, frame_ms = ?3, updated = ?4, size = ?5",
@@ -100,40 +99,80 @@ async function upload(request, env) {
 }
 
 async function remove(request, env) {
-  const id = await verify(request);
-  if (!id) return text("couldn't confirm your Minecraft account", 401);
+  const id = await verify(request, "/cape/remove", new Uint8Array(await request.arrayBuffer()), env);
+  if (!id) return text("could not confirm your Minecraft account", 401);
   if (!(await spendChange(id, env))) return text("too many cape changes today, try again tomorrow", 429);
-  await env.CAPES.delete("capes/" + id + ".png");
+  await env.CAPES.delete("capes/" + id + ".hcap");
   await env.DB.prepare("DELETE FROM capes WHERE id = ?1").bind(id).run();
   return text("removed");
 }
 
 async function settings(request, env) {
-  const id = await verify(request);
-  if (!id) return text("couldn't confirm your Minecraft account", 401);
+  const id = await verify(request, "/cape/settings", new Uint8Array(await request.arrayBuffer()), env);
+  if (!id) return text("could not confirm your Minecraft account", 401);
   if (!(await spendChange(id, env))) return text("too many cape changes today, try again tomorrow", 429);
   const prefer = request.headers.get("X-Prefer-Official") === "1" ? 1 : 0;
   await env.DB.prepare("UPDATE capes SET prefer_official = ?2 WHERE id = ?1").bind(id, prefer).run();
   return text("saved");
 }
 
-// Asks Mojang whether this player just "joined" the server ID the game made up. Returns their
-// UUID, or null if Mojang says no.
-async function verify(request) {
-  const name = request.headers.get("X-Name") || "";
-  const serverId = request.headers.get("X-Server-Id") || "";
-  if (!/^[A-Za-z0-9_]{1,16}$/.test(name) || !/^-?[0-9a-f]{1,40}$/i.test(serverId)) return null;
-  const response = await fetch(
-    "https://sessionserver.mojang.com/session/minecraft/hasJoined?username=" + name + "&serverId=" + serverId,
-    { headers: { "User-Agent": "HippoClient/1.0.3" } },
-  );
-  // Mojang answers Cloudflare's servers with 403, so this check can't work from here; see the
-  // signature check planned to replace it
-  if (response.status !== 200) throw new Error("mojang " + response.status);
-  const profile = await response.json();
-  const raw = String(profile.id || "").toLowerCase();
-  if (!/^[0-9a-f]{32}$/.test(raw)) return null;
-  return [raw.slice(0, 8), raw.slice(8, 12), raw.slice(12, 16), raw.slice(16, 20), raw.slice(20)].join("-");
+// Every Minecraft account has a chat-signing key that Mojang issues and signs. The game signs
+// each cape request with that key; this checks Mojang's signature on the key (with Mojang's
+// public keys, kept in the mojang_keys table) and then the request's signature. Nothing is asked
+// of Mojang's servers, which refuse requests from Cloudflare. Returns the player's UUID or null.
+async function verify(request, path, body, env) {
+  const h = (n) => request.headers.get(n) || "";
+  const id = h("X-Uuid").toLowerCase();
+  if (!UUID.test(id)) return null;
+  const expires = Number(h("X-Key-Expires"));
+  const time = Number(h("X-Time"));
+  if (!Number.isFinite(expires) || expires < Date.now()) return null;
+  if (!Number.isFinite(time) || Math.abs(Date.now() - time) > 5 * 60 * 1000) return null;
+  const key = fromB64(h("X-Key"));
+  const keySig = fromB64(h("X-Key-Sig"));
+  const sig = fromB64(h("X-Sig"));
+  if (!key || !keySig || !sig) return null;
+
+  // What Mojang signed: the UUID's two halves, the expiry in milliseconds, then the key itself
+  const hex = id.replace(/-/g, "");
+  const signed = new Uint8Array(24 + key.length);
+  for (let i = 0; i < 16; i++) signed[i] = parseInt(hex.substr(i * 2, 2), 16);
+  new DataView(signed.buffer).setBigInt64(16, BigInt(expires));
+  signed.set(key, 24);
+  let trusted = false;
+  for (const mojang of await mojangKeys(env)) {
+    if (await crypto.subtle.verify("RSASSA-PKCS1-v1_5", mojang, keySig, signed)) {
+      trusted = true;
+      break;
+    }
+  }
+  if (!trusted) return null;
+
+  const player = await crypto.subtle.importKey("spki", key, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", body))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const message = new TextEncoder().encode("hippo|" + path + "|" + id + "|" + time + "|" + digest);
+  return (await crypto.subtle.verify("RSASSA-PKCS1-v1_5", player, sig, message)) ? id : null;
+}
+
+let mojangKeyCache = null;
+async function mojangKeys(env) {
+  if (mojangKeyCache) return mojangKeyCache;
+  const { results } = await env.DB.prepare("SELECT pub FROM mojang_keys").all();
+  mojangKeyCache = await Promise.all(results.map((r) =>
+    crypto.subtle.importKey("spki", fromB64(r.pub), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-1" }, false, ["verify"])));
+  return mojangKeyCache;
+}
+
+function fromB64(text) {
+  try {
+    const raw = atob(text);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out.length ? out : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 async function spendChange(id, env) {
