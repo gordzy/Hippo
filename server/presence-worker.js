@@ -6,6 +6,9 @@
 // seen in the last few minutes, one per line, as "uuid capeVersion frames frameMs preferOfficial"
 // so games know who has a cape without asking about each player.
 //
+// Deploying: paste this into the hippo worker's code editor on Cloudflare and Deploy. It needs
+// the D1 binding DB (database "hippo") and the R2 binding CAPES (bucket "hippo-capes").
+//
 // Capes: a game uploads a ready-made cape sheet (PNG) to /cape/upload. Uploads prove who they're
 // from the same way Minecraft servers check players: the game tells Mojang it's joining a made-up
 // server ID, and this server asks Mojang whether that player really did. Anyone can download a
@@ -62,7 +65,7 @@ async function beat(request, env) {
 }
 
 async function download(id, env) {
-  const object = await env.CAPES.get(`capes/${id}.png`);
+  const object = await env.CAPES.get("capes/" + id + ".png");
   if (!object) return text("no cape", 404);
   return new Response(object.body, {
     headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=300" },
@@ -88,11 +91,10 @@ async function upload(request, env) {
   const after = (total?.total ?? 0) - (existing?.size ?? 0) + body.length;
   if (after > STORAGE_CAP_BYTES) return text("cape storage is full", 507);
 
-  await env.CAPES.put(`capes/${id}.png`, body, { httpMetadata: { contentType: "image/png" } });
+  await env.CAPES.put("capes/" + id + ".png", body, { httpMetadata: { contentType: "image/png" } });
   const now = Date.now();
   await env.DB.prepare(
-    `INSERT INTO capes (id, frames, frame_ms, prefer_official, updated, size) VALUES (?1, ?2, ?3, 0, ?4, ?5)
-     ON CONFLICT(id) DO UPDATE SET frames = ?2, frame_ms = ?3, updated = ?4, size = ?5`,
+    "INSERT INTO capes (id, frames, frame_ms, prefer_official, updated, size) VALUES (?1, ?2, ?3, 0, ?4, ?5) ON CONFLICT(id) DO UPDATE SET frames = ?2, frame_ms = ?3, updated = ?4, size = ?5",
   ).bind(id, frames, frameMs, now, body.length).run();
   return text(String(now));
 }
@@ -101,7 +103,7 @@ async function remove(request, env) {
   const id = await verify(request);
   if (!id) return text("couldn't confirm your Minecraft account", 401);
   if (!(await spendChange(id, env))) return text("too many cape changes today, try again tomorrow", 429);
-  await env.CAPES.delete(`capes/${id}.png`);
+  await env.CAPES.delete("capes/" + id + ".png");
   await env.DB.prepare("DELETE FROM capes WHERE id = ?1").bind(id).run();
   return text("removed");
 }
@@ -122,21 +124,20 @@ async function verify(request) {
   const serverId = request.headers.get("X-Server-Id") || "";
   if (!/^[A-Za-z0-9_]{1,16}$/.test(name) || !/^-?[0-9a-f]{1,40}$/i.test(serverId)) return null;
   const response = await fetch(
-    `https://sessionserver.mojang.com/session/minecraft/hasJoined?username=${name}&serverId=${serverId}`,
+    "https://sessionserver.mojang.com/session/minecraft/hasJoined?username=" + name + "&serverId=" + serverId,
   );
   if (response.status !== 200) return null;
   const profile = await response.json();
   const raw = String(profile.id || "").toLowerCase();
   if (!/^[0-9a-f]{32}$/.test(raw)) return null;
-  return `${raw.slice(0, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}-${raw.slice(16, 20)}-${raw.slice(20)}`;
+  return [raw.slice(0, 8), raw.slice(8, 12), raw.slice(12, 16), raw.slice(16, 20), raw.slice(20)].join("-");
 }
 
 async function spendChange(id, env) {
   const day = Math.floor(Date.now() / 86400000);
   await env.DB.prepare("DELETE FROM cape_changes WHERE day < ?1").bind(day).run();
   const row = await env.DB.prepare(
-    `INSERT INTO cape_changes (id, day, count) VALUES (?1, ?2, 1)
-     ON CONFLICT(id, day) DO UPDATE SET count = count + 1 RETURNING count`,
+    "INSERT INTO cape_changes (id, day, count) VALUES (?1, ?2, 1) ON CONFLICT(id, day) DO UPDATE SET count = count + 1 RETURNING count",
   ).bind(id, day).first();
   return (row?.count ?? 1) <= DAILY_CHANGES;
 }
