@@ -4,15 +4,11 @@
 // /beat once a minute and gets back the UUIDs of everyone seen in the last few minutes, one
 // per line. It stores nothing else: just an ID and when it was last seen.
 //
-// Setup (about 5 minutes, free):
-//   1. Sign up at dash.cloudflare.com
-//   2. Storage & Databases > D1 > Create database, name it hippo-presence
-//   3. In its Console, run:
-//        CREATE TABLE presence (id TEXT PRIMARY KEY, seen INTEGER NOT NULL);
-//   4. Workers & Pages > Create > Worker, paste this file in and Deploy
-//   5. In the worker: Settings > Bindings > Add > D1 database, variable name DB,
-//      pick hippo-presence, then Deploy again
-//   6. Send the worker's URL (https://<name>.<you>.workers.dev) so it goes in the client
+// Setup: the database "hippo" and its tables already exist on G's Cloudflare account.
+//   1. dash.cloudflare.com > Workers & Pages > Create > Worker, name it hippo, Deploy
+//   2. Edit code, replace everything with this file, Deploy
+//   3. Settings > Bindings > Add > D1 database, variable name DB, pick "hippo", save
+//   4. Send the worker's URL (https://hippo.<you>.workers.dev) so it goes in the client
 
 const SEEN_FOR_MS = 3 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
