@@ -59,7 +59,7 @@ index f2f02f1..60f885e 100644
      }
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
 new file mode 100644
-index 0000000..a3fba59
+index 0000000..51ceb02
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
 @@ -0,0 +1,62 @@
@@ -86,7 +86,7 @@ index 0000000..a3fba59
 +    private val LOGGER = LogManager.getLogger("Hippo Client/Presence")
 +
 +    /** Set once the presence server is deployed; see server/presence-worker.js in the Hippo repo */
-+    private const val SERVER_URL = ""
++    private const val SERVER_URL = "https://hippo.gordzyy.workers.dev"
 +
 +    private const val INTERVAL_MS = 60_000L
 +
