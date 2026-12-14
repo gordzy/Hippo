@@ -177,10 +177,35 @@ const SHARED_ITEMS: &[&str] = &[
     "options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat",
 ];
 
+/// Earlier versions named the main instance "1.21.11 Fabric"; Hippo calls it "1.21.11".
+/// Runs every start and only touches instances still carrying the old automatic name.
+pub async fn tidy_instance_names(state: &Arc<LauncherState>) {
+    let Ok(clusters) = state.clusters.list().await else {
+        return;
+    };
+    let mut renamed = false;
+    for cluster in clusters {
+        if cluster.user_created || cluster.name != cluster.default_name() || cluster.name == cluster.mc_version {
+            continue;
+        }
+        let update = oneclient_cluster::ClusterUpdate {
+            name: Some(cluster.mc_version.clone()),
+            ..Default::default()
+        };
+        match state.clusters.update(cluster.id, update).await {
+            Ok(_) => renamed = true,
+            Err(err) => tracing::warn!(cluster_id = cluster.id, %err, "could not rename the instance"),
+        }
+    }
+    if renamed {
+        state.services.events.signal(oneclient_events::Signal::ClustersChanged);
+    }
+}
+
 /// The 1.21.11 instance Hippo plays: the one made from the bundles
 async fn main_instance(state: &Arc<LauncherState>) -> Option<oneclient_cluster::Cluster> {
     state.clusters.list().await.ok()?.into_iter().find(|c| {
-        c.kind == oneclient_db::models::ClusterKind::OneClient && c.mc_version == HIPPO_MC_VERSION
+        c.kind == oneclient_db::models::ClusterKind::OneClient && !c.user_created && c.mc_version == HIPPO_MC_VERSION
     })
 }
 

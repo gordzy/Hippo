@@ -28,9 +28,19 @@ const IMPORT_EXTENSIONS: [&str; 2] = [oneclient_content::modpacks::SHARE_EXTENSI
 fn create_action(wizard: Wizard, picks: &Picks) -> Option<ClusterAction> {
     let mc_version = picks.versions.chosen.clone()?;
     let mc_loader = picks.loader.chosen?;
+    // A new 1.21.11 Fabric instance is a Hippo Client instance: it gets Hippo's in-game mod and
+    // OneConfig like the main 1.21.11, and uses the shared game folder unless given its own
+    let kind = if picks.choice == TypeChoice::Scratch
+        && mc_loader == GameLoader::Fabric
+        && mc_version == oneclient_core::HIPPO_MC_VERSION
+    {
+        ClusterKind::OneClient
+    } else {
+        picks.kind
+    };
 
     Some(ClusterAction::CreateInstance {
-        kind: picks.kind,
+        kind,
         name: picks.name.trim().to_string(),
         mc_version,
         mc_loader,
@@ -41,9 +51,9 @@ fn create_action(wizard: Wizard, picks: &Picks) -> Option<ClusterAction> {
         bundles: (picks.kind == ClusterKind::OneClient && picks.bundles.loaded)
             .then(|| picks.bundles.picked_keys()),
         require_bundles: false,
-        dedicated: picks.kind == ClusterKind::OneClient && picks.folder == FolderChoice::Dedicated,
+        dedicated: kind == ClusterKind::OneClient && picks.folder == FolderChoice::Dedicated,
         shared_group: match &picks.folder {
-            FolderChoice::Custom(group) if picks.kind == ClusterKind::OneClient => {
+            FolderChoice::Custom(group) if kind == ClusterKind::OneClient => {
                 Some(group.clone())
             }
             _ => None,

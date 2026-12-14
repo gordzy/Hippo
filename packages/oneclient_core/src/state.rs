@@ -218,6 +218,7 @@ pub fn run_startup_tasks(state: &Arc<LauncherState>) {
         {
             let state = background.clone();
             tokio::spawn(async move {
+                crate::hippo_essentials::tidy_instance_names(&state).await;
                 crate::hippo_essentials::ensure_hippo_instance(&state).await;
             });
         }

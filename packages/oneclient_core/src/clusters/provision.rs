@@ -41,7 +41,8 @@ pub async fn ensure_from_bundles(state: &LauncherState) -> LauncherResult<Vec<Cl
         if mc_version != crate::HIPPO_MC_VERSION {
             continue;
         }
-        let name = format!("{mc_version} {loader}");
+        // Hippo only plays Fabric 1.21.11, so the version alone names it
+        let name = mc_version.clone();
         let global = state.settings.read().global_game_settings.clone();
         match state
             .clusters
@@ -112,7 +113,8 @@ pub async fn ensure_from_versions(state: &LauncherState) -> LauncherResult<Vec<C
             continue;
         }
 
-        let name = format!("{mc_version} {loader}");
+        // Hippo only plays Fabric 1.21.11, so the version alone names it
+        let name = mc_version.clone();
         let global = state.settings.read().global_game_settings.clone();
         match state
             .clusters

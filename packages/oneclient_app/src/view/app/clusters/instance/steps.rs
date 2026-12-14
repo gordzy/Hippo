@@ -99,7 +99,7 @@ fn type_step(mut wizard: Wizard, picks: &Picks) -> Element {
             t("oneclient.clusters.instance.steps.type.scratch.title"),
             None,
             t("oneclient.clusters.instance.steps.type.scratch.blurb"),
-            t("oneclient.clusters.instance.steps.own_folder"),
+            t("oneclient.clusters.instance.steps.type.scratch.meta"),
         ),
         (
             TypeChoice::Modpack,

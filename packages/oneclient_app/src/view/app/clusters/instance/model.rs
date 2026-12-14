@@ -216,7 +216,7 @@ const ONECLIENT_STEPS: [Step; 5] = [
     Step::Customize,
 ];
 // Hippo pins new instances to 1.21.11 Fabric, so there is no version or loader to pick
-const SCRATCH_STEPS: [Step; 2] = [Step::Type, Step::Customize];
+const SCRATCH_STEPS: [Step; 3] = [Step::Type, Step::Folder, Step::Customize];
 const MODPACK_STEPS: [Step; 2] = [Step::Type, Step::Modpack];
 const MODPACK_FILE_STEPS: [Step; 3] = [Step::Type, Step::Modpack, Step::ImportMode];
 const MODPACK_IMPROVE_STEPS: [Step; 4] = [
