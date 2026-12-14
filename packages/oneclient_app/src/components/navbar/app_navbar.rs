@@ -163,6 +163,12 @@ fn navbar_center(is_small: bool) -> impl IntoElement {
             nav_label: t("oneclient.components.navbar.versions"),
             over_art,
         })
+        .child(NavLink {
+            active: route == Route::HippoMods {},
+            target: NavTarget::Mods,
+            nav_label: t("oneclient.components.navbar.mods"),
+            over_art,
+        })
 
 }
 
@@ -171,6 +177,8 @@ enum NavTarget {
     /// Home's page, scrolled back up to the top if it was on the versions page
     Home,
     Versions,
+    /// Hippo's built-in features
+    Mods,
 }
 
 #[derive(PartialEq)]
@@ -241,6 +249,9 @@ impl Component for NavLink {
                     // Hippo: instances live on their own page, Home doesn't scroll into it
                     NavTarget::Versions => {
                         let _ = RouterContext::get().push(Route::Clusters {});
+                    }
+                    NavTarget::Mods => {
+                        let _ = RouterContext::get().push(Route::HippoMods {});
                     }
                 }
             })

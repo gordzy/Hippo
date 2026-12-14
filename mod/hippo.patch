@@ -745,6 +745,133 @@ index 0000000..f27cb00
 +        Minecraft.getInstance().execute { runCatching { Notifications.error("Hippo Capes", message.ifBlank { "Something went wrong." }) } }
 +    }
 +}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoLauncherSettings.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoLauncherSettings.kt
+new file mode 100644
+index 0000000..a1eafb7
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoLauncherSettings.kt
+@@ -0,0 +1,121 @@
++package org.polyfrost.polyplus.client
++
++import com.google.gson.Gson
++import com.google.gson.JsonObject
++import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
++import net.fabricmc.loader.api.FabricLoader
++import org.apache.logging.log4j.LogManager
++import org.polyfrost.oneconfig.api.config.v1.ConfigManager
++import java.nio.file.Files
++import java.nio.file.Path
++
++/**
++ * The launcher's Mods tab. It writes feature switches to `config/hippo/launcher-settings.json`;
++ * this checks the file once a second and applies any change straight away, then reports what
++ * the game is using in `current-settings.json` so the launcher shows the right switches.
++ *
++ * Keys are `ConfigObject.property`, limited to Hippo's own config objects.
++ */
++object HippoLauncherSettings {
++    private val LOGGER = LogManager.getLogger("Hippo Client/Launcher settings")
++    private val gson = Gson()
++    private val dir: Path by lazy { FabricLoader.getInstance().configDir.resolve("hippo") }
++    private val allowed = setOf(
++        "PolyPlusConfig", "PolyPlusMainMenuConfig", "PolyPlusPauseConfig", "PolyPlusCosmeticsConfig", "PolyPlusScreensConfig",
++    )
++    private var lastModified = -1L
++    private var ticks = 0
++    private var started = false
++
++    fun start() {
++        if (started) return
++        started = true
++        ClientTickEvents.END_CLIENT_TICK.register(ClientTickEvents.EndTick {
++            if (++ticks % 20 != 0) return@EndTick
++            runCatching { check() }.onFailure { LOGGER.warn("Couldn't read the launcher's feature switches", it) }
++        })
++    }
++
++    private fun check() {
++        val file = dir.resolve("launcher-settings.json")
++        if (!Files.exists(file)) {
++            if (lastModified == -1L) {
++                lastModified = 0L
++                report(emptySet())
++            }
++            return
++        }
++        val modified = Files.getLastModifiedTime(file).toMillis()
++        if (modified == lastModified) return
++        lastModified = modified
++        val json = gson.fromJson(Files.readString(file), JsonObject::class.java) ?: return
++        var changed = false
++        for ((key, value) in json.entrySet()) {
++            if (!value.isJsonPrimitive || !value.asJsonPrimitive.isBoolean) continue
++            if (set(key, value.asBoolean)) changed = true
++        }
++        if (changed) {
++            runCatching { ConfigManager.active().saveAll() }
++            CosmeticsRefresh.run()
++        }
++        report(json.keySet())
++    }
++
++    private fun target(key: String): Pair<Any, String>? {
++        val owner = key.substringBefore('.', "")
++        val property = key.substringAfter('.', "")
++        if (owner !in allowed || property.isEmpty()) return null
++        val instance = runCatching {
++            Class.forName("org.polyfrost.polyplus.client.$owner").getField("INSTANCE").get(null)
++        }.getOrNull() ?: return null
++        return instance to property
++    }
++
++    private fun accessor(instance: Any, prefix: String, property: String, params: Int) =
++        instance.javaClass.methods.firstOrNull {
++            it.name == prefix + property.replaceFirstChar(Char::uppercase) && it.parameterCount == params
++        }
++
++    /** Sets one switch; true when it actually changed */
++    private fun set(key: String, value: Boolean): Boolean {
++        val (instance, property) = target(key) ?: return false
++        val getter = accessor(instance, "get", property, 0) ?: return false
++        val setter = accessor(instance, "set", property, 1) ?: return false
++        val static = java.lang.reflect.Modifier.isStatic(setter.modifiers)
++        val current = getter.invoke(if (java.lang.reflect.Modifier.isStatic(getter.modifiers)) null else instance) as? Boolean
++        if (current == value) return false
++        setter.invoke(if (static) null else instance, value)
++        return true
++    }
++
++    private fun get(key: String): Boolean? {
++        val (instance, property) = target(key) ?: return null
++        val getter = accessor(instance, "get", property, 0) ?: return null
++        return getter.invoke(if (java.lang.reflect.Modifier.isStatic(getter.modifiers)) null else instance) as? Boolean
++    }
++
++    private fun report(keys: Set<String>) {
++        val out = JsonObject()
++        for (key in keys + KNOWN) get(key)?.let { out.addProperty(key, it) }
++        Files.createDirectories(dir)
++        Files.writeString(dir.resolve("current-settings.json"), gson.toJson(out))
++    }
++
++    /** What the launcher's Mods tab lists, so it can show the game's values before anything is changed */
++    private val KNOWN = listOf(
++        "PolyPlusConfig.showPolyPlusIndicator", "PolyPlusConfig.fullBrightHippoCapes", "PolyPlusConfig.showOfficialCapeInstead",
++        "PolyPlusCosmeticsConfig.nameplateAnimatedNames", "PolyPlusConfig.dimInventoryBackground",
++        "PolyPlusMainMenuConfig.modernInGameMenus", "PolyPlusMainMenuConfig.panoramaInAllMenus", "PolyPlusMainMenuConfig.hideMainMenuFooter",
++        "PolyPlusPauseConfig.pauseVignette", "PolyPlusPauseConfig.compactPauseMenuPanel", "PolyPlusConfig.showChatEmoji",
++        "PolyPlusConfig.oneClientWindowTitle", "PolyPlusConfig.disableNarratorWhileMuted", "PolyPlusConfig.badModWarnings",
++        "PolyPlusConfig.packVersionWarnings", "PolyPlusConfig.ramAdviceNotifications", "PolyPlusConfig.startupTimeNotification",
++        "PolyPlusConfig.voiceEnabled", "PolyPlusConfig.voiceNoiseSuppression",
++    )
++
++    /** Some switches change how players are drawn; this makes them redraw */
++    private object CosmeticsRefresh {
++        fun run() {
++            runCatching { org.polyfrost.polyplus.client.cosmetics.CapeResolver.invalidate() }
++        }
++    }
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
 new file mode 100644
 index 0000000..dc37c38
@@ -978,10 +1105,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..55ec78f 100644
+index 2f844b9..609b765 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,492 @@
+@@ -1,354 +1,493 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -1532,6 +1659,7 @@ index 2f844b9..55ec78f 100644
 +        step("hippo hud defaults") { HippoHudDefaults.initialize() }
 +        step("hippo menu reset") { hippoMenuReset() }
 +        step("hippo menu look") { hippoMenuLook() }
++        step("hippo launcher settings") { HippoLauncherSettings.start() }
 +        step("hippo presence") { HippoPresence.start() }
 +        step("pixel icons") { registerPolyPlusPixelIcons() }
 +        step("oneconfig ui") { PolyPlusOneConfigIntegration.register() }

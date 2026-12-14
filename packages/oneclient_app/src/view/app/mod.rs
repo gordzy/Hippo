@@ -1,6 +1,7 @@
 mod analytics;
 mod clusters;
 mod debug;
+mod hippo_mods;
 mod home;
 mod stats;
 
@@ -75,5 +76,6 @@ pub(crate) use clusters::{
     package_names,
 };
 pub use debug::Debug;
+pub use hippo_mods::HippoMods;
 pub use home::Home;
 pub use stats::Stats;
