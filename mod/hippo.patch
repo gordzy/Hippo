@@ -468,7 +468,7 @@ index 0000000..3a56d36
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
 new file mode 100644
-index 0000000..f27cb00
+index 0000000..9d333de
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
 @@ -0,0 +1,297 @@
@@ -524,7 +524,7 @@ index 0000000..f27cb00
 +    private val loading = ConcurrentHashMap.newKeySet<UUID>()
 +    private val failed = ConcurrentHashMap<UUID, Long>()
 +
-+    private val http: HttpClient by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build() }
++    internal val http: HttpClient by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build() }
 +    private val cacheDir: File by lazy { FabricLoader.getInstance().configDir.resolve("hippo/capes").toFile().also { it.mkdirs() } }
 +
 +    private var lastHippoFirst: Boolean? = null
@@ -714,7 +714,7 @@ index 0000000..f27cb00
 +     * Signs a request with the account's Mojang-issued chat key. The server checks Mojang's
 +     * signature on the key, then this signature over the path, the time and the body.
 +     */
-+    private fun signedPost(path: String, body: ByteArray, headers: Map<String, String>): HttpResponse<String> {
++    internal fun signedPost(path: String, body: ByteArray, headers: Map<String, String>): HttpResponse<String> {
 +        val minecraft = Minecraft.getInstance()
 +        val id: UUID = minecraft.user.profileId ?: error("Sign in to a Microsoft account to use Hippo capes.")
 +        val pair = runCatching { minecraft.profileKeyPairManager.prepareKeyPair().get(30, TimeUnit.SECONDS).orElse(null) }.getOrNull()
@@ -2926,10 +2926,10 @@ index 0000000..91832cf
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..7efd4e7
+index 0000000..f7e058b
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,223 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -3063,6 +3063,7 @@ index 0000000..7efd4e7
 +    fun playable(id: String): File? {
 +        when {
 +            id.startsWith("mine:") -> return File(mineDir, id.removePrefix("mine:") + ".hbg").takeIf { it.isFile }
++            id.startsWith("gallery:") -> return HippoGallery.file(id.removePrefix("gallery:")).takeIf { it.isFile }
 +            id.startsWith("builtin:") -> {
 +                val name = id.removePrefix("builtin:")
 +                val builtin = BUILTINS.firstOrNull { it.id == name } ?: return null
@@ -3393,6 +3394,197 @@ index 0000000..c0e7939
 +        }
 +        writer.dispose()
 +        bytes.toByteArray()
++    }
++}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt
+new file mode 100644
+index 0000000..6cc9b74
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt
+@@ -0,0 +1,185 @@
++package org.polyfrost.polyplus.client.backgrounds
++
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateListOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.runtime.snapshots.Snapshot
++import androidx.compose.ui.graphics.ImageBitmap
++import net.fabricmc.loader.api.FabricLoader
++import org.apache.logging.log4j.LogManager
++import org.polyfrost.compose.backend.asComposeImageBitmap
++import org.polyfrost.compose.render.PolyBitmap
++import org.polyfrost.polyplus.client.HippoCapes
++import org.polyfrost.polyplus.client.HippoPresence
++import java.awt.RenderingHints
++import java.awt.image.BufferedImage
++import java.io.ByteArrayOutputStream
++import java.io.File
++import java.io.RandomAccessFile
++import java.net.URI
++import java.net.URLEncoder
++import java.net.http.HttpRequest
++import java.net.http.HttpResponse
++import java.nio.ByteBuffer
++import java.time.Duration
++import java.util.concurrent.ConcurrentHashMap
++import javax.imageio.ImageIO
++
++/**
++ * The shared background gallery. New lists the latest 100 uploads; Top lists backgrounds that
++ * 3 or more players picked. Picking one downloads it to this PC, so it plays like your own.
++ * Your own backgrounds stay private unless you press Share.
++ */
++object HippoGallery {
++    private val LOGGER = LogManager.getLogger("Hippo Client/Gallery")
++
++    class Item(val id: String, val created: Long, val uses: Int, val pinned: Boolean, val title: String)
++
++    /** 0 = New, 1 = Top */
++    var tab by mutableIntStateOf(0)
++        private set
++    val items = mutableStateListOf<Item>()
++    var status by mutableStateOf<String?>(null)
++        private set
++    var loading by mutableStateOf(false)
++        private set
++    /** Goes up when a thumbnail arrives, so the picker redraws */
++    var thumbsReady by mutableIntStateOf(0)
++        private set
++
++    private val thumbs = ConcurrentHashMap<String, ImageBitmap>()
++    private val fetchingThumbs = ConcurrentHashMap.newKeySet<String>()
++    private val root: File by lazy { FabricLoader.getInstance().configDir.resolve("hippo/backgrounds/gallery").toFile() }
++
++    fun file(id: String): File = File(root, "$id.hbg")
++
++    fun show(which: Int) {
++        tab = which
++        refresh()
++    }
++
++    fun refresh() {
++        loading = true
++        background("gallery list") {
++            val path = if (tab == 1) "/gallery/top" else "/gallery/new"
++            val response = HippoCapes.http.send(
++                HttpRequest.newBuilder(URI.create(HippoPresence.SERVER_URL + path)).timeout(Duration.ofSeconds(15)).GET().build(),
++                HttpResponse.BodyHandlers.ofString(),
++            )
++            if (response.statusCode() != 200) error("The gallery isn't reachable right now.")
++            val parsed = response.body().lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
++                val parts = line.split('\t', limit = 5)
++                if (parts.size < 5) null
++                else Item(parts[0], parts[1].toLongOrNull() ?: 0L, parts[2].toIntOrNull() ?: 0, parts[3] == "1", parts[4])
++            }.toList()
++            Snapshot.withMutableSnapshot {
++                items.clear()
++                items.addAll(parsed)
++            }
++            status = if (parsed.isEmpty()) (if (tab == 1) "Nothing in Top yet. Backgrounds get here once 3 players pick them." else "Nobody has shared a background yet.") else null
++        }
++    }
++
++    fun thumb(id: String): ImageBitmap? {
++        thumbs[id]?.let { return it }
++        if (fetchingThumbs.add(id)) {
++            Thread({
++                runCatching {
++                    val bytes = HippoCapes.http.send(
++                        HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}/gallery/$id.jpg")).timeout(Duration.ofSeconds(15)).GET().build(),
++                        HttpResponse.BodyHandlers.ofByteArray(),
++                    ).body()
++                    ImageIO.read(bytes.inputStream())?.let { thumbs[id] = PolyBitmap.fromAwt(it).asComposeImageBitmap() }
++                    Snapshot.withMutableSnapshot { thumbsReady++ }
++                }
++            }, "Hippo Client gallery thumbnail").apply { isDaemon = true }.start()
++        }
++        return null
++    }
++
++    /** Downloads the background (once) and uses it */
++    fun pick(item: Item) {
++        background("gallery download") {
++            val target = file(item.id)
++            if (!target.isFile) {
++                status = "Downloading ${item.title}..."
++                root.mkdirs()
++                val part = File(target.path + ".part")
++                val response = HippoCapes.http.send(
++                    HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}/gallery/${item.id}.hbg")).timeout(Duration.ofSeconds(120)).GET().build(),
++                    HttpResponse.BodyHandlers.ofFile(part.toPath()),
++                )
++                if (response.statusCode() != 200) {
++                    part.delete()
++                    error("That background isn't available any more.")
++                }
++                if (!part.renameTo(target)) error("Couldn't save that background.")
++                File(root, "${item.id}.txt").writeText(item.title)
++            }
++            HippoBackgrounds.select("gallery:${item.id}")
++            status = null
++            // Counts toward Top; one count per player
++            runCatching { HippoCapes.signedPost("/gallery/use/${item.id}", ByteArray(0), emptyMap()) }
++        }
++    }
++
++    /** Shares one of your own backgrounds with every Hippo player */
++    fun share(item: HippoBackgrounds.Mine) {
++        background("gallery upload") {
++            status = "Sharing ${item.title}..."
++            val thumb = thumbnail(item.file)
++            val bytes = item.file.readBytes()
++            val body = ByteBuffer.allocate(4 + thumb.size + bytes.size).putInt(thumb.size).put(thumb).put(bytes).array()
++            val response = HippoCapes.signedPost(
++                "/gallery/upload",
++                body,
++                mapOf(
++                    "Content-Type" to "application/octet-stream",
++                    "X-Title" to URLEncoder.encode(item.title.take(40), Charsets.UTF_8).replace("+", "%20"),
++                ),
++            )
++            status = if (response.statusCode() == 200) "Shared! It's at the top of New." else response.body().ifBlank { "Couldn't share that background." }
++            if (response.statusCode() == 200 && tab == 0) refresh()
++        }
++    }
++
++    /** Admin only; everyone else gets told so by the server */
++    fun admin(item: Item, action: String) {
++        background("gallery admin") {
++            val response = HippoCapes.signedPost("/gallery/admin", ByteArray(0), mapOf("X-Id" to item.id, "X-Action" to action))
++            status = response.body()
++            if (response.statusCode() == 200) refresh()
++        }
++    }
++
++    private fun thumbnail(file: File): ByteArray {
++        val header = HippoFramePack.open(file)
++        val frame = RandomAccessFile(file, "r").use { HippoFramePack.readFrame(it, header.offsets[0]) } ?: error("That background looks damaged.")
++        val w = 320
++        val h = maxOf(1, frame.height * w / maxOf(1, frame.width))
++        val small = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
++        small.createGraphics().apply {
++            setRenderingHint(RenderingHints.KEY_INTERPOLATION, if (header.pixelArt) RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR else RenderingHints.VALUE_INTERPOLATION_BILINEAR)
++            drawImage(frame, 0, 0, w, h, null)
++            dispose()
++        }
++        return ByteArrayOutputStream().use { ImageIO.write(small, "jpg", it); it.toByteArray() }
++    }
++
++    private fun background(what: String, work: () -> Unit) {
++        Thread({
++            try {
++                work()
++            } catch (e: IllegalStateException) {
++                status = e.message
++            } catch (e: Throwable) {
++                LOGGER.warn("Hippo {} failed", what, e)
++                status = "Couldn't reach Hippo's server. Check your internet and try again."
++            } finally {
++                loading = false
++            }
++        }, "Hippo Client $what").apply { isDaemon = true }.start()
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt
@@ -4379,20 +4571,23 @@ index e940642..ea6777f 100644
          if (badge != null) {
              StatusDot(BadgeTone.Accent, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), size = 8.dp)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..6d18677 100644
+index e30762d..2cc2120 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-@@ -2,6 +2,9 @@
+@@ -2,6 +2,12 @@
  
  package org.polyfrost.polyplus.client.gui
  
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.horizontalScroll
++import org.polyfrost.polyplus.client.backgrounds.HippoGallery
 +import androidx.compose.animation.core.tween
 +import androidx.compose.animation.core.animateFloatAsState
 +import androidx.compose.ui.graphics.graphicsLayer
  import org.polyfrost.design.ui.a11y.Motion
  import androidx.compose.animation.AnimatedVisibility
  import androidx.compose.animation.animateColorAsState
-@@ -10,6 +13,16 @@ import androidx.compose.animation.fadeIn
+@@ -10,6 +16,16 @@ import androidx.compose.animation.fadeIn
  import androidx.compose.animation.fadeOut
  import androidx.compose.animation.shrinkVertically
  import androidx.compose.foundation.Image
@@ -4409,7 +4604,7 @@ index e30762d..6d18677 100644
  import androidx.compose.foundation.interaction.MutableInteractionSource
  import androidx.compose.foundation.interaction.collectIsHoveredAsState
  import androidx.compose.foundation.layout.Arrangement
-@@ -210,7 +223,7 @@ class PolyPlusMainMenuScreen :
+@@ -210,7 +226,7 @@ class PolyPlusMainMenuScreen :
              }
              val assetLoad = async(Dispatchers.IO) {
                  MainMenuRasterAssets.preload()
@@ -4418,7 +4613,7 @@ index e30762d..6d18677 100644
              }
              quickplay = (serverLoad.await() + worldLoad.await()).sortedByDescending { it.lastPlayed }.take(QUICKPLAY_MAX)
              assetLoad.await()
-@@ -360,6 +373,9 @@ private class MenuActions(
+@@ -360,6 +376,9 @@ private class MenuActions(
      val connect: (ServerData) -> Unit,
  )
  
@@ -4428,7 +4623,7 @@ index e30762d..6d18677 100644
  internal fun mcGuiScale(): Int = Minecraft.getInstance().window.guiScale.toInt()
  
  @Composable
-@@ -375,10 +391,17 @@ private fun MainMenu(
+@@ -375,10 +394,17 @@ private fun MainMenu(
      var rootSize by remember { mutableStateOf(Size.Zero) }
      Box(modifier = Modifier.fillMaxSize().onSizeChanged { rootSize = Size(it.width.toFloat(), it.height.toFloat()) }.trackScreenFocus().wrapTabFocus()) {
          if (!MenuPanorama.panoramaBackdrop()) MenuBackdrop(Modifier.fillMaxSize(), glass)
@@ -4447,7 +4642,7 @@ index e30762d..6d18677 100644
                  val safeScale = usableScale(scale)
                  val innerWidth = maxWidth.value / safeScale
                  val innerHeight = maxHeight.value / safeScale
-@@ -390,33 +413,35 @@ private fun MainMenu(
+@@ -390,33 +416,35 @@ private fun MainMenu(
                              .align(Alignment.Center)
                              .requiredSize(BASE_WIDTH.dp, BASE_HEIGHT.dp),
                      ) {
@@ -4500,7 +4695,7 @@ index e30762d..6d18677 100644
                      WindowControls(
                          Modifier.align(Alignment.TopEnd).padding(horizontal = edgeX(16f), vertical = edgeY(16f)),
                          actions,
-@@ -430,9 +455,18 @@ private fun MainMenu(
+@@ -430,9 +458,18 @@ private fun MainMenu(
                          )
                      }
                      if (!PolyPlusMainMenuConfig.hideMainMenuFooter) Footer(Modifier.fillMaxSize(), screen, edgeX, edgeY)
@@ -4519,7 +4714,7 @@ index e30762d..6d18677 100644
          }
      }
  }
-@@ -462,36 +496,50 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
+@@ -462,36 +499,50 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
  
  @Composable
  private fun CenterColumn(modifier: Modifier, actions: MenuActions) {
@@ -4592,7 +4787,7 @@ index e30762d..6d18677 100644
  @Composable
  private fun LeftColumn(
      modifier: Modifier,
-@@ -570,25 +618,16 @@ private fun serverStatusText(server: ServerData): String {
+@@ -570,25 +621,16 @@ private fun serverStatusText(server: ServerData): String {
  }
  
  @Composable
@@ -4623,7 +4818,7 @@ index e30762d..6d18677 100644
      }
  }
  
-@@ -613,14 +652,8 @@ private fun ModIntegrationBar(
+@@ -613,14 +655,8 @@ private fun ModIntegrationBar(
  
  @Composable
  private fun WindowControls(modifier: Modifier, actions: MenuActions) {
@@ -4639,7 +4834,7 @@ index e30762d..6d18677 100644
          MenuIconButton(ASSETS + "x-close.svg", "Quit game", danger = true, onClick = actions.quit)
      }
  }
-@@ -716,8 +749,7 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
+@@ -716,8 +752,7 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
              verticalAlignment = Alignment.CenterVertically,
              horizontalArrangement = Arrangement.spacedBy(8.dp),
          ) {
@@ -4649,7 +4844,7 @@ index e30762d..6d18677 100644
          }
          CopyrightText(
              screen,
-@@ -754,21 +786,7 @@ private fun EdgePinnedPill(
+@@ -754,21 +789,7 @@ private fun EdgePinnedPill(
      leading: @Composable () -> Unit,
      trailing: @Composable () -> Unit,
  ) {
@@ -4672,7 +4867,7 @@ index e30762d..6d18677 100644
  }
  
  @Composable
-@@ -813,9 +831,11 @@ private fun AccountPill(onClick: () -> Unit) {
+@@ -813,9 +834,11 @@ private fun AccountPill(onClick: () -> Unit) {
      val hover = rememberHoverState()
      val ink = ButtonDefaults.contentColor(ControlStyle.Secondary)
      val chevronTint by animateColorAsState(if (hover.hovered) ink else MenuMutedIcon, menuFade())
@@ -4685,7 +4880,7 @@ index e30762d..6d18677 100644
          hover.interactionSource,
          contentDescription = "Accounts, $name",
          leading = {
-@@ -845,24 +865,37 @@ private fun MenuIconButton(
+@@ -845,24 +868,37 @@ private fun MenuIconButton(
      tooltipPlacement: TooltipPlacement = TooltipPlacement.BelowEnd,
      onClick: () -> Unit = {},
  ) {
@@ -4739,7 +4934,7 @@ index e30762d..6d18677 100644
      }
  }
  
-@@ -895,3 +928,219 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
+@@ -895,3 +931,276 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
      else runCatching { PolyBitmap.decode(Base64.getDecoder().decode(icon))!!.asComposeImageBitmap() }.getOrNull()
  }
  *///?}
@@ -4813,18 +5008,75 @@ index e30762d..6d18677 100644
 +                            ThemeCard(item.title, remember(item.id) { HippoBackgrounds.mineStill(item) }, HippoBackgrounds.selected == "mine:${item.id}") {
 +                                HippoBackgrounds.select("mine:${item.id}")
 +                            }
-+                            Text(
-+                                "Remove",
-+                                color = Color(0xFFFF7070),
-+                                style = label,
-+                                modifier = Modifier.clickable { HippoBackgrounds.remove(item) },
-+                            )
++                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                                Text(
++                                    "Remove",
++                                    color = Color(0xFFFF7070),
++                                    style = label,
++                                    modifier = Modifier.clickable { HippoBackgrounds.remove(item) },
++                                )
++                                Text(
++                                    "Share",
++                                    color = Color(0xFF7CE38B),
++                                    style = label,
++                                    modifier = Modifier.clickable { HippoGallery.share(item) },
++                                )
++                            }
 +                        }
 +                    }
 +                }
 +            }
++            GallerySection(label)
 +            Text(HippoBackgrounds.CREDITS, color = Color(0xFF8A8A8A), style = PolyTheme.current.typography.label)
 +            McButton("Done", onClose, Modifier.width(160.dp))
++        }
++    }
++}
++
++@Composable
++private fun GallerySection(label: androidx.compose.ui.text.TextStyle) {
++    LaunchedEffect(Unit) { HippoGallery.refresh() }
++    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++        Text("Gallery", color = Color(0xFFB0B0B0), style = label)
++        listOf("New", "Top").forEachIndexed { i, name ->
++            Text(
++                name,
++                color = if (HippoGallery.tab == i) Color(0xFFFFFF55) else Color.White,
++                style = label,
++                modifier = Modifier.clickable { HippoGallery.show(i) },
++            )
++        }
++        if (HippoGallery.loading) Text("Loading...", color = Color(0xFF8A8A8A), style = label)
++        HippoGallery.status?.let { Text(it, color = Color(0xFFFFFF55), style = label) }
++    }
++    @Suppress("UNUSED_VARIABLE") val ready = HippoGallery.thumbsReady
++    Row(
++        Modifier.horizontalScroll(rememberScrollState()),
++        horizontalArrangement = Arrangement.spacedBy(12.dp),
++    ) {
++        HippoGallery.items.forEach { item ->
++            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                ThemeCard(
++                    (if (item.pinned) "* " else "") + item.title,
++                    HippoGallery.thumb(item.id),
++                    HippoBackgrounds.selected == "gallery:${item.id}",
++                ) { HippoGallery.pick(item) }
++                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
++                    Text("${item.uses} using", color = Color(0xFF8A8A8A), style = PolyTheme.current.typography.label)
++                    Text(
++                        if (item.pinned) "Unpin" else "Pin",
++                        color = Color(0xFF8A8A8A),
++                        style = PolyTheme.current.typography.label,
++                        modifier = Modifier.clickable { HippoGallery.admin(item, if (item.pinned) "unpin" else "pin") },
++                    )
++                    Text(
++                        "Remove",
++                        color = Color(0xFF8A8A8A),
++                        style = PolyTheme.current.typography.label,
++                        modifier = Modifier.clickable { HippoGallery.admin(item, "remove") },
++                    )
++                }
++            }
 +        }
 +    }
 +}
