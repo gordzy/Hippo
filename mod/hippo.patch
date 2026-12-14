@@ -21,41 +21,6 @@ index 077ba56..af94490 100644
                  "minor_mc_version" to minecraftPredicate,
                  "oneconfig_version" to oneconfigVersion,
                  "polycompose_version" to polycomposeVersion,
-diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInstantSneak.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInstantSneak.java
-new file mode 100644
-index 0000000..c4c6a4b
---- /dev/null
-+++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInstantSneak.java
-@@ -0,0 +1,29 @@
-+package org.polyfrost.polyplus.mixin.client;
-+
-+//? if > 1.8.9 {
-+import net.minecraft.client.Camera;
-+import net.minecraft.world.entity.Entity;
-+import org.polyfrost.polyplus.client.PolyPlusConfig;
-+import org.spongepowered.asm.mixin.Mixin;
-+import org.spongepowered.asm.mixin.Shadow;
-+import org.spongepowered.asm.mixin.injection.At;
-+import org.spongepowered.asm.mixin.injection.Inject;
-+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-+
-+/** Hippo Client: the camera drops and rises straight away when you sneak, instead of gliding */
-+@Mixin(Camera.class)
-+public class MixinInstantSneak {
-+    @Shadow private Entity entity;
-+    @Shadow private float eyeHeight;
-+    @Shadow private float eyeHeightOld;
-+
-+    @Inject(method = "tick", at = @At("TAIL"), require = 0)
-+    private void hippo$instantSneak(CallbackInfo ci) {
-+        if (!PolyPlusConfig.getInstantSneak() || this.entity == null) return;
-+        this.eyeHeight = this.entity.getEyeHeight();
-+        this.eyeHeightOld = this.eyeHeight;
-+    }
-+}
-+//?} else {
-+/*public class MixinInstantSneak {}
-+*///?}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInventoryBackground.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInventoryBackground.java
 new file mode 100644
 index 0000000..64c6a0f
@@ -1140,10 +1105,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..609b765 100644
+index 2f844b9..037526e 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,493 @@
+@@ -1,354 +1,495 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -1630,6 +1595,8 @@ index 2f844b9..609b765 100644
 +        hippoSet(themes, "showPageAnimations", false)
 +        hippoSet(themes, "showOpeningPageAnimation", false)
 +        runCatching { org.polyfrost.oneconfig.internal.ui.sound.UiSounds.refreshAmbience() }
++        // The menu reads some of these through its own copy, which only updates when synced
++        runCatching { org.polyfrost.oneconfig.internal.ui.themes.PrefsSync.sync() }
 +
 +        // Once: Hippo's starting look, which players can change afterwards
 +        val marker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-menu-look-2")
@@ -2023,7 +1990,7 @@ index d669db0..a809d03 100644
                      )
                  } else {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-index 6e29458..e7456bc 100644
+index 6e29458..3704009 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 @@ -7,6 +7,7 @@ import org.polyfrost.oneconfig.api.config.v1.Config
@@ -2101,7 +2068,7 @@ index 6e29458..e7456bc 100644
      )
      var oneConfigSection = true
  
-@@ -146,18 +151,71 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -146,18 +151,64 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @JvmStatic @Include
      var hudFirstAsked = false
  
@@ -2159,16 +2126,9 @@ index 6e29458..e7456bc 100644
 +    @Switch(
 +        title = "Darken behind inventories",
 +        description = "Darken and blur the game behind your inventory, chests and other containers, like vanilla Minecraft does.",
-+    )
-+    var dimInventoryBackground = false
-+
-+    @JvmStatic
-+    @Switch(
-+        title = "Instant sneak",
-+        description = "Your view drops and rises straight away when you sneak, instead of gliding down.",
      )
 -    var watermarkEnabled = false
-+    var instantSneak = true
++    var dimInventoryBackground = false
  
      @JvmStatic
      @Switch(
@@ -2179,7 +2139,7 @@ index 6e29458..e7456bc 100644
          subcategory = "Watermark",
      )
      var oneClientWindowTitle = true
-@@ -313,8 +371,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -313,8 +364,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
  
      @JvmStatic
      @Switch(
@@ -2190,7 +2150,7 @@ index 6e29458..e7456bc 100644
      )
      var showPolyPlusIndicator = true
  
-@@ -373,7 +431,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -373,7 +424,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          category = "Multiplayer",
          subcategory = "Voice",
      )
@@ -2199,7 +2159,7 @@ index 6e29458..e7456bc 100644
          PartyVoice.onPushToTalk(state)
          true
      }
-@@ -614,9 +672,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -614,9 +665,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Socials Menu",
          subcategory = "Keybinds",
@@ -2211,7 +2171,7 @@ index 6e29458..e7456bc 100644
          if (state) {
              SocialOverlay.toggle()
          }
-@@ -626,7 +684,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -626,7 +677,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Emote Wheel",
          subcategory = "Keybinds",
@@ -2220,7 +2180,7 @@ index 6e29458..e7456bc 100644
      )
      var emoteWheelKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          EmoteWheelKeybind.onKeybindState(state)
-@@ -648,7 +706,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -648,7 +699,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Join a duo emote someone asked you to do",
      )
@@ -2229,7 +2189,7 @@ index 6e29458..e7456bc 100644
          DuoEmotes.onAcceptKey(state)
          true
      }
-@@ -658,7 +716,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -658,7 +709,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Say no to a duo emote someone asked you to do",
      )
@@ -2238,7 +2198,7 @@ index 6e29458..e7456bc 100644
          DuoEmotes.onDeclineKey(state)
          true
      }
-@@ -666,7 +724,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -666,7 +717,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Open Wardrobe",
          subcategory = "Keybinds",
@@ -2247,7 +2207,7 @@ index 6e29458..e7456bc 100644
      )
      var wardrobeKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          if (state) {
-@@ -716,12 +774,12 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -716,12 +767,12 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Tap to ping what you're looking at. Hold to choose a ping.",
      )
@@ -12329,16 +12289,14 @@ zFf^d07;P!_uG#lHu;!+nvE$z$0BEKLN^elZQnrJE5<Z9e`BF-~zjzX@GZ+A}9s_S1
 g^j@KcNvaMFgs<mW*Wi2~002N$QA?pz&Mff%0lWAOr~m)}
 
 diff --git a/src/main/resources/mixins.polyplus.json b/src/main/resources/mixins.polyplus.json
-index 1f684ee..f5e6bc9 100644
+index 1f684ee..0a2fc43 100644
 --- a/src/main/resources/mixins.polyplus.json
 +++ b/src/main/resources/mixins.polyplus.json
-@@ -189,6 +189,10 @@
+@@ -189,6 +189,8 @@
      //"client.MixinSoundsScreen",
      "client.MixinScreenWatermark",
      //? if > 1.8.9
 +    "client.MixinInventoryBackground",
-+    //? if > 1.8.9
-+    "client.MixinInstantSneak",
 +    //? if > 1.8.9
      "client.MixinWatermarkMouse",
      "client.MixinServerSelectionList",
