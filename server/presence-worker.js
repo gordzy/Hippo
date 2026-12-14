@@ -18,6 +18,15 @@
 //   - one cape file is at most 20 MB
 //   - each player can upload or change cape settings 10 times a day
 //   - downloads only go through this worker, so they're capped by its free 100,000 requests a day
+//
+// Background gallery: shared backgrounds stored next to the capes (same 9.5 GB cap).
+//   - New: the latest 100 uploads. Each upload stays at least 7 days.
+//   - Top: up to 250 backgrounds picked by 3 or more different players, plus pinned ones.
+//   - A background that has left New without reaching Top (and isn't pinned) is deleted.
+//   - Players can upload 5 backgrounds a day; a file is at most 60 MB once compressed
+//     (games refuse anything over 100 MB before compressing).
+//   - Admins (UUIDs in the admins table) can remove or pin any background.
+// Upload body: 4-byte thumbnail length, the thumbnail JPEG, then the Hippo background file (HBGP).
 
 const SEEN_FOR_MS = 3 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +35,16 @@ const MAX_CAPE_BYTES = 20 * 1024 * 1024;
 const DAILY_CHANGES = 10;
 // Hippo cape files start with "HCAP"
 const CAPE_MAGIC = [0x48, 0x43, 0x41, 0x50];
+// Hippo background files start with "HBGP"
+const BG_MAGIC = [0x48, 0x42, 0x47, 0x50];
+const MAX_BG_BYTES = 60 * 1024 * 1024;
+const MAX_THUMB_BYTES = 512 * 1024;
+const DAILY_BG_UPLOADS = 5;
+const NEW_COUNT = 100;
+const NEW_KEEP_MS = 7 * 86400000;
+const TOP_COUNT = 250;
+const TOP_USES = 3;
+const BG_ID = /^[0-9a-z]{6,24}$/;
 
 export default {
   async fetch(request, env) {
@@ -37,6 +56,14 @@ export default {
       if (url.pathname === "/cape/upload" && request.method === "POST") return await upload(request, env);
       if (url.pathname === "/cape/remove" && request.method === "POST") return await remove(request, env);
       if (url.pathname === "/cape/settings" && request.method === "POST") return await settings(request, env);
+      if (url.pathname === "/gallery/new" && request.method === "GET") return await galleryNew(env);
+      if (url.pathname === "/gallery/top" && request.method === "GET") return await galleryTop(env);
+      const file = url.pathname.match(/^\/gallery\/([0-9a-z]+)\.(hbg|jpg)$/);
+      if (file && request.method === "GET") return await galleryFile(file[1], file[2], env);
+      if (url.pathname === "/gallery/upload" && request.method === "POST") return await galleryUpload(request, env);
+      const use = url.pathname.match(/^\/gallery\/use\/([0-9a-z]+)$/);
+      if (use && request.method === "POST") return await galleryUse(request, use[1], env);
+      if (url.pathname === "/gallery/admin" && request.method === "POST") return await galleryAdmin(request, env);
       return text("Hippo Client presence", 404);
     } catch (e) {
       return text("server error: " + e.message, 500);
@@ -86,8 +113,7 @@ async function upload(request, env) {
   const frameMs = clamp(Number(request.headers.get("X-Frame-Ms") || 100), 20, 5000);
 
   const existing = await env.DB.prepare("SELECT size FROM capes WHERE id = ?1").bind(id).first();
-  const total = await env.DB.prepare("SELECT COALESCE(SUM(size), 0) AS total FROM capes").first();
-  const after = (total?.total ?? 0) - (existing?.size ?? 0) + body.length;
+  const after = (await usedBytes(env)) - (existing?.size ?? 0) + body.length;
   if (after > STORAGE_CAP_BYTES) return text("cape storage is full", 507);
 
   await env.CAPES.put("capes/" + id + ".hcap", body, { httpMetadata: { contentType: "application/octet-stream" } });
@@ -182,6 +208,144 @@ async function spendChange(id, env) {
     "INSERT INTO cape_changes (id, day, count) VALUES (?1, ?2, 1) ON CONFLICT(id, day) DO UPDATE SET count = count + 1 RETURNING count",
   ).bind(id, day).first();
   return (row?.count ?? 1) <= DAILY_CHANGES;
+}
+
+// ---- Background gallery ----
+
+const LIST_COLUMNS = "b.id, b.title, b.created, b.pinned, (SELECT COUNT(*) FROM bg_uses u WHERE u.id = b.id) AS uses";
+
+function listing(rows) {
+  // one per line: id, created, uses, pinned, title (tab separated)
+  return text(rows.map((r) => [r.id, r.created, r.uses, r.pinned, r.title].join("\t")).join("\n"), 200, { "Cache-Control": "public, max-age=60" });
+}
+
+async function galleryNew(env) {
+  const { results } = await env.DB.prepare("SELECT " + LIST_COLUMNS + " FROM backgrounds b ORDER BY b.created DESC LIMIT ?1").bind(NEW_COUNT).all();
+  return listing(results);
+}
+
+async function galleryTop(env) {
+  const { results } = await env.DB.prepare(
+    "SELECT * FROM (SELECT " + LIST_COLUMNS + " FROM backgrounds b) WHERE pinned = 1 OR uses >= ?1 ORDER BY pinned DESC, uses DESC, created DESC LIMIT ?2",
+  ).bind(TOP_USES, TOP_COUNT).all();
+  return listing(results);
+}
+
+async function galleryFile(id, kind, env) {
+  if (!BG_ID.test(id)) return text("no background", 404);
+  const object = await env.CAPES.get("backgrounds/" + id + "." + kind);
+  if (!object) return text("no background", 404);
+  return new Response(object.body, {
+    headers: {
+      "Content-Type": kind === "jpg" ? "image/jpeg" : "application/octet-stream",
+      "Cache-Control": "public, max-age=86400",
+    },
+  });
+}
+
+async function galleryUpload(request, env) {
+  const length = Number(request.headers.get("Content-Length") || 0);
+  if (length > MAX_BG_BYTES + MAX_THUMB_BYTES + 4) return text("background too big (60 MB max once compressed)", 413);
+  const body = new Uint8Array(await request.arrayBuffer());
+  const id = await verify(request, "/gallery/upload", body, env);
+  if (!id) return text("could not confirm your Minecraft account", 401);
+  if (body.length < 8) return text("not a Hippo background file", 415);
+  const thumbLength = new DataView(body.buffer, body.byteOffset, 4).getUint32(0);
+  if (thumbLength < 1 || thumbLength > MAX_THUMB_BYTES || thumbLength + 8 > body.length) return text("not a Hippo background file", 415);
+  const thumb = body.subarray(4, 4 + thumbLength);
+  const file = body.subarray(4 + thumbLength);
+  if (file.length > MAX_BG_BYTES) return text("background too big (60 MB max once compressed)", 413);
+  if (!BG_MAGIC.every((b, i) => file[i] === b)) return text("not a Hippo background file", 415);
+  if (!(await spendUpload(id, env))) return text("you can share 5 backgrounds a day, try again tomorrow", 429);
+
+  await prune(env);
+  const used = await usedBytes(env);
+  if (used + body.length > STORAGE_CAP_BYTES) return text("the gallery is full right now", 507);
+
+  const title = cleanTitle(request.headers.get("X-Title"));
+  const bgId = Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+  await env.CAPES.put("backgrounds/" + bgId + ".hbg", file, { httpMetadata: { contentType: "application/octet-stream" } });
+  await env.CAPES.put("backgrounds/" + bgId + ".jpg", thumb, { httpMetadata: { contentType: "image/jpeg" } });
+  await env.DB.prepare("INSERT INTO backgrounds (id, owner, title, created, size, pinned) VALUES (?1, ?2, ?3, ?4, ?5, 0)")
+    .bind(bgId, id, title, Date.now(), body.length).run();
+  // the uploader counts as the first player using it
+  await env.DB.prepare("INSERT OR IGNORE INTO bg_uses (id, uuid) VALUES (?1, ?2)").bind(bgId, id).run();
+  return text(bgId);
+}
+
+async function galleryUse(request, bgId, env) {
+  const body = new Uint8Array(await request.arrayBuffer());
+  const id = await verify(request, "/gallery/use/" + bgId, body, env);
+  if (!id) return text("could not confirm your Minecraft account", 401);
+  const row = await env.DB.prepare("SELECT id FROM backgrounds WHERE id = ?1").bind(bgId).first();
+  if (!row) return text("no background", 404);
+  await env.DB.prepare("INSERT OR IGNORE INTO bg_uses (id, uuid) VALUES (?1, ?2)").bind(bgId, id).run();
+  return text("ok");
+}
+
+async function galleryAdmin(request, env) {
+  const body = new Uint8Array(await request.arrayBuffer());
+  const id = await verify(request, "/gallery/admin", body, env);
+  if (!id) return text("could not confirm your Minecraft account", 401);
+  const admin = await env.DB.prepare("SELECT uuid FROM admins WHERE uuid = ?1").bind(id).first();
+  if (!admin) return text("only admins can do that", 403);
+  const bgId = String(request.headers.get("X-Id") || "");
+  const action = String(request.headers.get("X-Action") || "");
+  if (!BG_ID.test(bgId)) return text("no background", 404);
+  if (action === "remove") {
+    await deleteBackground(bgId, env);
+    return text("removed");
+  }
+  if (action === "pin" || action === "unpin") {
+    await env.DB.prepare("UPDATE backgrounds SET pinned = ?2 WHERE id = ?1").bind(bgId, action === "pin" ? 1 : 0).run();
+    return text(action === "pin" ? "pinned" : "unpinned");
+  }
+  return text("unknown action", 400);
+}
+
+// Deletes backgrounds that have left New (not among the latest 100, and older than 7 days)
+// without reaching Top, unless pinned
+async function prune(env) {
+  const { results } = await env.DB.prepare(
+    "SELECT b.id FROM backgrounds b WHERE b.pinned = 0 AND b.created < ?1 " +
+      "AND b.id NOT IN (SELECT id FROM backgrounds ORDER BY created DESC LIMIT ?2) " +
+      "AND (SELECT COUNT(*) FROM bg_uses u WHERE u.id = b.id) < ?3 LIMIT 50",
+  ).bind(Date.now() - NEW_KEEP_MS, NEW_COUNT, TOP_USES).all();
+  for (const row of results) await deleteBackground(row.id, env);
+}
+
+async function deleteBackground(bgId, env) {
+  await env.CAPES.delete(["backgrounds/" + bgId + ".hbg", "backgrounds/" + bgId + ".jpg"]);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM backgrounds WHERE id = ?1").bind(bgId),
+    env.DB.prepare("DELETE FROM bg_uses WHERE id = ?1").bind(bgId),
+  ]);
+}
+
+async function usedBytes(env) {
+  const capes = await env.DB.prepare("SELECT COALESCE(SUM(size), 0) AS total FROM capes").first();
+  const backgrounds = await env.DB.prepare("SELECT COALESCE(SUM(size), 0) AS total FROM backgrounds").first();
+  return (capes?.total ?? 0) + (backgrounds?.total ?? 0);
+}
+
+async function spendUpload(id, env) {
+  const day = Math.floor(Date.now() / 86400000);
+  await env.DB.prepare("DELETE FROM bg_uploads WHERE day < ?1").bind(day).run();
+  const row = await env.DB.prepare(
+    "INSERT INTO bg_uploads (id, day, count) VALUES (?1, ?2, 1) ON CONFLICT(id, day) DO UPDATE SET count = count + 1 RETURNING count",
+  ).bind(id, day).first();
+  return (row?.count ?? 1) <= DAILY_BG_UPLOADS;
+}
+
+function cleanTitle(raw) {
+  let title = "";
+  try {
+    title = decodeURIComponent(String(raw || ""));
+  } catch (e) {
+    title = "";
+  }
+  title = title.replace(/[\t\r\n]+/g, " ").trim().slice(0, 40);
+  return title || "Untitled";
 }
 
 function clamp(n, lo, hi) {
