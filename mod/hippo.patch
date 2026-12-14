@@ -1,8 +1,18 @@
 diff --git a/build.gradle.kts b/build.gradle.kts
-index 077ba56..2403b47 100644
+index 077ba56..af94490 100644
 --- a/build.gradle.kts
 +++ b/build.gradle.kts
-@@ -589,7 +589,7 @@ tasks.withType<ProcessResources>().configureEach {
+@@ -452,6 +452,9 @@ dependencies {
+     implementation(include("fr.delthas:javamp3:1.0.1") { isTransitive = false })
+ 
+     implementation(include("com.moulberry:mixinconstraints:1.1.0")!!)
++    // Hippo capes and backgrounds: reads MP4/MOV video frames (pure Java, BSD licence)
++    implementation(include("org.jcodec:jcodec:0.2.5") { isTransitive = false })
++    implementation(include("org.jcodec:jcodec-javase:0.2.5") { isTransitive = false })
+ 
+     testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
+     testImplementation("net.fabricmc:fabric-loader-junit:$fabricLoaderVersion")
+@@ -589,7 +592,7 @@ tasks.withType<ProcessResources>().configureEach {
                  "mod_id" to modId,
                  "mod_name" to modName,
                  "mod_version" to modVersion,
@@ -57,73 +67,299 @@ index f2f02f1..60f885e 100644
              )
          }
      }
-diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapeFile.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapeFile.kt
 new file mode 100644
-index 0000000..7587b7c
+index 0000000..005fb01
 --- /dev/null
-+++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
-@@ -0,0 +1,364 @@
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapeFile.kt
+@@ -0,0 +1,229 @@
 +package org.polyfrost.polyplus.client
 +
-+import com.mojang.authlib.exceptions.InvalidCredentialsException
++import org.jcodec.api.FrameGrab
++import org.jcodec.common.io.NIOUtils
++import org.jcodec.scale.AWTUtil
++import java.awt.RenderingHints
++import java.awt.image.BufferedImage
++import java.io.ByteArrayInputStream
++import java.io.ByteArrayOutputStream
++import java.io.DataInputStream
++import java.io.DataOutputStream
++import java.io.File
++import javax.imageio.ImageIO
++import javax.imageio.metadata.IIOMetadataNode
++
++/**
++ * Hippo's cape file: frames already cropped and sized for a cape, each stored as its own PNG so a
++ * game only ever unpacks the frame it's showing (see [StreamingCape]).
++ *
++ * Layout: "HCAP", version, mode (0 = picture on the cape, 1 = full cape texture), frame width,
++ * frame height, milliseconds per frame, frame count, then each frame as a length and PNG bytes.
++ */
++object HippoCapeFile {
++    const val MAX_BYTES = 20 * 1024 * 1024
++
++    /** The back of a cape is 10 by 16 cape pixels; this is the most detail a picture cape keeps */
++    const val FACE_MAX_W = 160
++    const val FACE_MAX_H = 256
++    const val TEMPLATE_MAX_W = 1024
++
++    /** Animations are read at up to 25 frames a second, for up to a minute */
++    private const val SAMPLE_MS = 40L
++    private const val MAX_SOURCE_FRAMES = 1500
++
++    /** Frames are kept in memory at most this tall while cropping */
++    private const val SOURCE_MAX_SIDE = 720
++
++    class Source(val frames: List<BufferedImage>, val frameMs: Long, val name: String) {
++        val width get() = frames.first().width
++        val height get() = frames.first().height
++        val animated get() = frames.size > 1
++
++        /** Already a Minecraft cape texture (twice as wide as tall), so it's used as drawn */
++        val looksLikeTemplate get() = width == height * 2
++    }
++
++    /** A crop in source pixels */
++    data class Crop(val x: Int, val y: Int, val w: Int, val h: Int)
++
++    class Decoded(val template: Boolean, val width: Int, val height: Int, val frameMs: Long, val frames: List<ByteArray>)
++
++    // ---- Reading what the player picked ----
++
++    fun load(file: File): Source {
++        val name = file.name.lowercase()
++        return when {
++            name.endsWith(".gif") -> loadGif(file)
++            name.endsWith(".mp4") || name.endsWith(".mov") || name.endsWith(".m4v") -> loadVideo(file)
++            else -> {
++                val image = ImageIO.read(file) ?: error("That file isn't a picture Hippo can read.")
++                Source(listOf(fit(image)), 100L, file.name)
++            }
++        }
++    }
++
++    private fun loadGif(file: File): Source {
++        val reader = ImageIO.getImageReadersByFormatName("gif").next()
++        val kept = ArrayList<BufferedImage>()
++        ImageIO.createImageInputStream(file).use { input ->
++            reader.input = input
++            val count = reader.getNumImages(true)
++            var canvas: BufferedImage? = null
++            var clock = 0L
++            var nextSample = 0L
++            for (i in 0 until count) {
++                val frame = reader.read(i)
++                val meta = reader.getImageMetadata(i).getAsTree("javax_imageio_gif_image_1.0") as IIOMetadataNode
++                val descriptor = meta.getElementsByTagName("ImageDescriptor").item(0) as? IIOMetadataNode
++                val x = descriptor?.getAttribute("imageLeftPosition")?.toIntOrNull() ?: 0
++                val y = descriptor?.getAttribute("imageTopPosition")?.toIntOrNull() ?: 0
++                val control = meta.getElementsByTagName("GraphicControlExtension").item(0) as? IIOMetadataNode
++                val delay = (control?.getAttribute("delayTime")?.toIntOrNull() ?: 10).coerceAtLeast(2) * 10L
++                if (canvas == null) {
++                    canvas = BufferedImage(maxOf(reader.getWidth(0), frame.width + x), maxOf(reader.getHeight(0), frame.height + y), BufferedImage.TYPE_INT_ARGB)
++                }
++                canvas.createGraphics().apply { drawImage(frame, x, y, null); dispose() }
++                // Keep frames at an even pace, however the GIF times them
++                val frameEnd = clock + delay
++                while (nextSample < frameEnd && kept.size < MAX_SOURCE_FRAMES) {
++                    kept += fit(canvas)
++                    nextSample += SAMPLE_MS
++                }
++                clock = frameEnd
++                if (kept.size >= MAX_SOURCE_FRAMES) break
++            }
++        }
++        reader.dispose()
++        if (kept.isEmpty()) error("That GIF has no pictures in it.")
++        return Source(kept, SAMPLE_MS, file.name)
++    }
++
++    private fun loadVideo(file: File): Source {
++        val kept = ArrayList<BufferedImage>()
++        NIOUtils.readableChannel(file).use { channel ->
++            val grab = try {
++                FrameGrab.createFrameGrab(channel)
++            } catch (e: Exception) {
++                error("Hippo can't read that video. MP4 (H.264) works best.")
++            }
++            var nextSample = 0.0
++            while (kept.size < MAX_SOURCE_FRAMES) {
++                val frame = grab.nativeFrameWithMetadata ?: break
++                val seconds = frame.timestamp
++                if (seconds + 1e-6 < nextSample) continue
++                val image = fit(AWTUtil.toBufferedImage(frame.picture))
++                // A long gap between video frames is filled by repeating this one
++                while (nextSample <= seconds + 1e-6 && kept.size < MAX_SOURCE_FRAMES) {
++                    kept += image
++                    nextSample += SAMPLE_MS / 1000.0
++                }
++            }
++        }
++        if (kept.isEmpty()) error("That video has no frames Hippo can read.")
++        return Source(kept, SAMPLE_MS, file.name)
++    }
++
++    /** Copies a frame, shrunk so its longest side is at most [SOURCE_MAX_SIDE] */
++    private fun fit(image: BufferedImage): BufferedImage {
++        val scale = minOf(1.0, SOURCE_MAX_SIDE.toDouble() / maxOf(image.width, image.height))
++        val w = maxOf(1, (image.width * scale).toInt())
++        val h = maxOf(1, (image.height * scale).toInt())
++        return resize(image, 0, 0, image.width, image.height, w, h)
++    }
++
++    // ---- Making the cape file ----
++
++    /** Where the crop box starts: the biggest 10:16 box in the middle */
++    fun defaultCrop(source: Source): Crop {
++        val w = source.width
++        val h = source.height
++        var cw = w
++        var ch = cw * 16 / 10
++        if (ch > h) {
++            ch = h
++            cw = ch * 10 / 16
++        }
++        return Crop((w - cw) / 2, (h - ch) / 2, cw, ch)
++    }
++
++    fun encode(source: Source, crop: Crop?, template: Boolean, start: Int, end: Int): ByteArray {
++        val frames = source.frames.subList(start.coerceIn(0, source.frames.size - 1), end.coerceIn(start + 1, source.frames.size))
++        val (w, h) = if (template) {
++            val tw = minOf(TEMPLATE_MAX_W, maxOf(64, source.width / 64 * 64))
++            tw to tw / 2
++        } else {
++            val c = crop ?: defaultCrop(source)
++            val fw = (minOf(FACE_MAX_W, maxOf(10, c.w)) / 10) * 10
++            fw to fw * 16 / 10
++        }
++        var step = 1
++        while (true) {
++            val chosen = frames.filterIndexed { i, _ -> i % step == 0 }
++            val out = write(template, w, h, source.frameMs * step, chosen.map { frame ->
++                val c = crop ?: Crop(0, 0, frame.width, frame.height)
++                png(if (template) resize(frame, 0, 0, frame.width, frame.height, w, h) else resize(frame, c.x, c.y, c.w, c.h, w, h))
++            })
++            if (out.size <= MAX_BYTES || chosen.size <= 1) return out
++            step *= 2
++        }
++    }
++
++    private fun write(template: Boolean, w: Int, h: Int, frameMs: Long, frames: List<ByteArray>): ByteArray =
++        ByteArrayOutputStream().use { bytes ->
++            DataOutputStream(bytes).use { out ->
++                out.write("HCAP".toByteArray())
++                out.writeByte(1)
++                out.writeByte(if (template) 1 else 0)
++                out.writeInt(w)
++                out.writeInt(h)
++                out.writeInt(frameMs.toInt())
++                out.writeInt(frames.size)
++                for (frame in frames) {
++                    out.writeInt(frame.size)
++                    out.write(frame)
++                }
++            }
++            bytes.toByteArray()
++        }
++
++    fun read(bytes: ByteArray): Decoded {
++        DataInputStream(ByteArrayInputStream(bytes)).use { input ->
++            val magic = ByteArray(4).also { input.readFully(it) }
++            if (String(magic) != "HCAP") error("not a Hippo cape file")
++            input.readByte()
++            val template = input.readByte().toInt() == 1
++            val w = input.readInt()
++            val h = input.readInt()
++            val frameMs = input.readInt().toLong().coerceIn(20L, 5_000L)
++            val count = input.readInt()
++            if (w !in 10..4096 || h !in 10..4096 || count !in 1..5000) error("cape file looks damaged")
++            val frames = ArrayList<ByteArray>(count)
++            repeat(count) {
++                val size = input.readInt()
++                if (size !in 1..MAX_BYTES) error("cape file looks damaged")
++                frames += ByteArray(size).also { input.readFully(it) }
++            }
++            return Decoded(template, w, h, frameMs, frames)
++        }
++    }
++
++    private fun png(image: BufferedImage): ByteArray = ByteArrayOutputStream().use {
++        ImageIO.write(image, "png", it)
++        it.toByteArray()
++    }
++
++    /** Copies part of an image at a new size: sharp for pixel art blown up, smooth for photos shrunk */
++    private fun resize(image: BufferedImage, sx: Int, sy: Int, sw: Int, sh: Int, w: Int, h: Int): BufferedImage {
++        val out = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
++        val g = out.createGraphics()
++        val enlarging = w >= sw && h >= sh
++        g.setRenderingHint(
++            RenderingHints.KEY_INTERPOLATION,
++            if (enlarging) RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR else RenderingHints.VALUE_INTERPOLATION_BILINEAR,
++        )
++        g.drawImage(image, 0, 0, w, h, sx, sy, sx + sw, sy + sh, null)
++        g.dispose()
++        return out
++    }
++}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
+new file mode 100644
+index 0000000..588352a
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
+@@ -0,0 +1,268 @@
++package org.polyfrost.polyplus.client
++
 +import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
++import net.fabricmc.loader.api.FabricLoader
 +import net.minecraft.client.Minecraft
 +import org.apache.logging.log4j.LogManager
 +import org.lwjgl.system.MemoryStack
 +import org.lwjgl.util.tinyfd.TinyFileDialogs
 +import org.polyfrost.oneconfig.api.notifications.v1.Notifications
-+import org.polyfrost.polyplus.client.cosmetics.CachedCape
 +import org.polyfrost.polyplus.client.cosmetics.CapeResolver
-+import org.polyfrost.polyplus.client.cosmetics.MojangAuth
 +import org.polyfrost.polyplus.client.cosmetics.capes.CapeLook
-+import org.polyfrost.polyplus.client.utils.ClientPlatform
-+import java.awt.RenderingHints
-+import java.awt.image.BufferedImage
-+import java.io.ByteArrayInputStream
-+import java.io.ByteArrayOutputStream
++import org.polyfrost.polyplus.client.gui.CapeCropScreen
 +import java.io.File
-+import java.math.BigInteger
 +import java.net.URI
 +import java.net.http.HttpClient
 +import java.net.http.HttpRequest
 +import java.net.http.HttpResponse
-+import java.security.SecureRandom
++import java.nio.file.Files
++import java.security.MessageDigest
++import java.security.Signature
 +import java.time.Duration
++import java.util.Base64
 +import java.util.UUID
 +import java.util.concurrent.ConcurrentHashMap
-+import javax.imageio.ImageIO
-+import javax.imageio.metadata.IIOMetadataNode
++import java.util.concurrent.TimeUnit
 +
 +/**
-+ * Custom capes: a picture or GIF a Hippo player picks, which every other Hippo player sees.
++ * Custom capes: a picture, GIF or video a Hippo player picks, which every other Hippo player sees.
 + *
-+ * Who has a cape comes with the presence check-in (see [HippoPresence]), so the game only
-+ * downloads capes of Hippo players it actually meets. Uploads are tied to your Minecraft account
-+ * the same way servers check players: the game tells Mojang it's joining a made-up server ID and
-+ * Hippo's server asks Mojang whether you really did.
++ * Who has a cape comes with the presence check-in (see [HippoPresence]). Capes of players who are
++ * online are downloaded in the background and kept on disk, so a cape is fetched once and shows
++ * straight away. They play frame by frame (see [StreamingCape]), so long animations stay light.
++ *
++ * Uploads are signed with the chat-signing key Mojang gives every account, which Hippo's server
++ * checks against Mojang's own public keys. The login token never leaves the PC.
 + */
 +object HippoCapes {
 +    private val LOGGER = LogManager.getLogger("Hippo Client/Capes")
 +
-+    /** One frame of a cape sheet: a 64x32 Minecraft cape texture at 4x */
-+    private const val FRAME_W = 256
-+    private const val FRAME_H = 128
-+    private const val SCALE = FRAME_W / 64
-+    private const val MAX_FRAMES = 48
-+    private const val MAX_UPLOAD_BYTES = 3 * 1024 * 1024
-+
 +    data class Info(val version: Long, val frames: Int, val frameMs: Long, val preferOfficial: Boolean)
 +
-+    private class Loaded(val version: Long, val cape: CachedCape)
++    private class Loaded(val version: Long, val cape: StreamingCape)
 +
 +    @Volatile
 +    private var infos: Map<UUID, Info> = emptyMap()
 +    private val loaded = ConcurrentHashMap<UUID, Loaded>()
++    private val files = ConcurrentHashMap<UUID, Pair<Long, HippoCapeFile.Decoded>>()
 +    private val loading = ConcurrentHashMap.newKeySet<UUID>()
 +    private val failed = ConcurrentHashMap<UUID, Long>()
 +
 +    private val http: HttpClient by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build() }
-+    private val random = SecureRandom()
++    private val cacheDir: File by lazy { FabricLoader.getInstance().configDir.resolve("hippo/capes").toFile().also { it.mkdirs() } }
 +
 +    private var lastHippoFirst: Boolean? = null
 +    private var lastPreferOfficial: Boolean? = null
@@ -139,13 +375,16 @@ index 0000000..7587b7c
 +    internal fun update(next: Map<UUID, Info>) {
 +        val before = infos
 +        infos = next
-+        // A changed or removed cape needs fetching again
 +        for ((id, held) in loaded) {
 +            val info = next[id]
 +            if (info == null || info.version != held.version) {
 +                loaded.remove(id)
 +                Minecraft.getInstance().execute { held.cape.release() }
 +            }
++        }
++        // Everyone online with a cape: have it ready before we meet them
++        for ((id, info) in next) {
++            if (info.version > 0 && files[id]?.first != info.version) fetch(id, info)
 +        }
 +        if (before.keys != next.keys || before.any { (k, v) -> next[k]?.version != v.version || next[k]?.preferOfficial != v.preferOfficial }) {
 +            CapeResolver.invalidate()
@@ -156,13 +395,17 @@ index 0000000..7587b7c
 +    fun capeFor(id: UUID): CapeLook {
 +        val info = infos[id] ?: return CapeLook.None
 +        if (info.version <= 0L || info.preferOfficial) return CapeLook.None
-+        val held = loaded[id]
-+        if (held != null && held.version == info.version) {
-+            val texture = held.cape.asResource() ?: return CapeLook.None
-+            return CapeLook.Texture(texture)
++        loaded[id]?.takeIf { it.version == info.version }?.let { held ->
++            return held.cape.asResource()?.let { CapeLook.Texture(it) } ?: CapeLook.None
 +        }
-+        fetch(id, info)
-+        return CapeLook.None
++        val file = files[id]?.takeIf { it.first == info.version }?.second
++        if (file == null) {
++            fetch(id, info)
++            return CapeLook.None
++        }
++        val cape = StreamingCape("hippo_${id.toString().replace("-", "")}_${info.version}", file)
++        loaded[id] = Loaded(info.version, cape)
++        return cape.asResource()?.let { CapeLook.Texture(it) } ?: CapeLook.None
 +    }
 +
 +    private fun fetch(id: UUID, info: Info) {
@@ -171,18 +414,22 @@ index 0000000..7587b7c
 +        if (!loading.add(id)) return
 +        Thread({
 +            try {
-+                val request = HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}/cape/$id.png?v=${info.version}"))
-+                    .timeout(Duration.ofSeconds(20)).GET().build()
-+                val response = http.send(request, HttpResponse.BodyHandlers.ofByteArray())
-+                if (response.statusCode() != 200) error("cape download returned ${response.statusCode()}")
-+                val sheet = ImageIO.read(ByteArrayInputStream(response.body())) ?: error("cape isn't an image")
-+                val frames = info.frames.coerceIn(1, sheet.height / FRAME_H.coerceAtLeast(1)).coerceAtLeast(1)
-+                val cape = CachedCape(id.hashCode(), sheet, frames, info.frameMs, name = "hippo_${id.toString().replace("-", "")}_${info.version}")
-+                Minecraft.getInstance().execute {
-+                    loaded.put(id, Loaded(info.version, cape))?.cape?.release()
-+                    CapeResolver.invalidate()
++                val cached = File(cacheDir, "${id}_${info.version}.hcap")
++                val bytes = if (cached.isFile) {
++                    cached.readBytes()
++                } else {
++                    val request = HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}/cape/$id.hcap?v=${info.version}"))
++                        .timeout(Duration.ofSeconds(60)).GET().build()
++                    val response = http.send(request, HttpResponse.BodyHandlers.ofByteArray())
++                    if (response.statusCode() != 200) error("cape download returned ${response.statusCode()}")
++                    response.body().also { body ->
++                        cacheDir.listFiles { f -> f.name.startsWith("${id}_") }?.forEach { it.delete() }
++                        runCatching { Files.write(cached.toPath(), body) }
++                    }
 +                }
++                files[id] = info.version to HippoCapeFile.read(bytes)
 +                failed.remove(id)
++                Minecraft.getInstance().execute { CapeResolver.invalidate() }
 +            } catch (e: Throwable) {
 +                failed[id] = System.currentTimeMillis()
 +                LOGGER.debug("Couldn't load the cape of {}", id, e)
@@ -193,9 +440,6 @@ index 0000000..7587b7c
 +    }
 +
 +    private fun tick() {
-+        // Animated capes move on to their next frame
-+        for (held in loaded.values) runCatching { held.cape.asResource() }
-+
 +        val hippoFirst = PolyPlusConfig.capePriority == 0
 +        if (lastHippoFirst != null && lastHippoFirst != hippoFirst) CapeResolver.invalidate()
 +        lastHippoFirst = hippoFirst
@@ -206,7 +450,7 @@ index 0000000..7587b7c
 +        } else if (lastPreferOfficial != prefer) {
 +            lastPreferOfficial = prefer
 +            background("cape setting") {
-+                val result = signedPost("/cape/settings", HttpRequest.BodyPublishers.noBody(), mapOf("X-Prefer-Official" to if (prefer) "1" else "0"))
++                val result = signedPost("/cape/settings", ByteArray(0), mapOf("X-Prefer-Official" to if (prefer) "1" else "0"))
 +                if (result.statusCode() == 200) {
 +                    tell(if (prefer) "Other Hippo players now see your Minecraft cape." else "Other Hippo players now see your Hippo cape.")
 +                    HippoPresence.refreshSoon()
@@ -217,35 +461,42 @@ index 0000000..7587b7c
 +        }
 +    }
 +
-+    /** Hippo Client settings > Capes > Upload */
++    // ---- Uploading ----
++
++    /** Hippo Client settings > Capes > Upload: pick a file, crop it, send it */
 +    fun pickAndUpload() {
 +        background("cape upload") {
 +            val path = pickFile() ?: return@background
-+            val file = File(path)
-+            tell("Getting your cape ready...")
-+            val (sheet, frames, frameMs) = buildSheet(file)
-+            var png = encode(sheet)
-+            var usedFrames = frames
-+            var usedMs = frameMs
-+            var current = sheet
-+            // Very long GIFs are slimmed down by dropping every other frame until they fit
-+            while (png.size > MAX_UPLOAD_BYTES && usedFrames > 1) {
-+                current = everyOtherFrame(current, usedFrames)
-+                usedFrames = (usedFrames + 1) / 2
-+                usedMs = (usedMs * 2).coerceAtMost(5_000L)
-+                png = encode(current)
++            tell("Opening your file...")
++            val source = HippoCapeFile.load(File(path))
++            Minecraft.getInstance().execute {
++                val parent = Minecraft.getInstance().screen
++                Minecraft.getInstance().setScreen(CapeCropScreen(parent, source) { crop, template, start, end -> upload(source, crop, template, start, end) })
 +            }
-+            if (png.size > MAX_UPLOAD_BYTES) {
-+                tellError("That picture is too big to use as a cape.")
++        }
++    }
++
++    private fun upload(source: HippoCapeFile.Source, crop: HippoCapeFile.Crop?, template: Boolean, start: Int, end: Int) {
++        background("cape upload") {
++            tell("Getting your cape ready...")
++            val bytes = HippoCapeFile.encode(source, crop, template, start, end)
++            if (bytes.size > HippoCapeFile.MAX_BYTES) {
++                tellError("That cape is still over 20 MB. Try a shorter clip.")
 +                return@background
 +            }
++            val frames = HippoCapeFile.read(bytes)
 +            val result = signedPost(
 +                "/cape/upload",
-+                HttpRequest.BodyPublishers.ofByteArray(png),
-+                mapOf("Content-Type" to "image/png", "X-Frames" to usedFrames.toString(), "X-Frame-Ms" to usedMs.toString()),
++                bytes,
++                mapOf(
++                    "Content-Type" to "application/octet-stream",
++                    "X-Frames" to frames.frames.size.toString(),
++                    "X-Frame-Ms" to frames.frameMs.toString(),
++                ),
 +            )
 +            if (result.statusCode() == 200) {
-+                tell(if (usedFrames > 1) "Your animated cape is up. Other Hippo players will see it within a minute." else "Your cape is up. Other Hippo players will see it within a minute.")
++                val mb = "%.1f".format(bytes.size / 1048576.0)
++                tell("Your cape is up ($mb MB). Other Hippo players will see it within a minute.")
 +                HippoPresence.refreshSoon()
 +            } else {
 +                tellError(result.body())
@@ -256,7 +507,7 @@ index 0000000..7587b7c
 +    /** Hippo Client settings > Capes > Remove */
 +    fun remove() {
 +        background("cape removal") {
-+            val result = signedPost("/cape/remove", HttpRequest.BodyPublishers.noBody(), emptyMap())
++            val result = signedPost("/cape/remove", ByteArray(0), emptyMap())
 +            if (result.statusCode() == 200) {
 +                tell("Your Hippo cape is removed.")
 +                HippoPresence.refreshSoon()
@@ -266,139 +517,40 @@ index 0000000..7587b7c
 +        }
 +    }
 +
-+    private fun signedPost(path: String, body: HttpRequest.BodyPublisher, headers: Map<String, String>): HttpResponse<String> {
-+        val token = MojangAuth.accessToken() ?: error("Sign in to a Microsoft account to use Hippo capes.")
-+        val user = Minecraft.getInstance().user
-+        val id: UUID = user.profileId ?: error("Sign in to a Microsoft account to use Hippo capes.")
-+        val serverId = BigInteger(130, random).toString(16)
-+        try {
-+            Minecraft.getInstance().services().sessionService.joinServer(id, token, serverId)
-+        } catch (e: InvalidCredentialsException) {
-+            error("Mojang didn't accept your session. Restart the game and try again.")
-+        }
++    /**
++     * Signs a request with the account's Mojang-issued chat key. The server checks Mojang's
++     * signature on the key, then this signature over the path, the time and the body.
++     */
++    private fun signedPost(path: String, body: ByteArray, headers: Map<String, String>): HttpResponse<String> {
++        val minecraft = Minecraft.getInstance()
++        val id: UUID = minecraft.user.profileId ?: error("Sign in to a Microsoft account to use Hippo capes.")
++        val pair = runCatching { minecraft.profileKeyPairManager.prepareKeyPair().get(30, TimeUnit.SECONDS).orElse(null) }.getOrNull()
++            ?: error("Couldn't get your Minecraft signing key. Make sure you're signed in to a Microsoft account, then try again.")
++        val data = pair.publicKey().data()
++        val time = System.currentTimeMillis()
++        val digest = MessageDigest.getInstance("SHA-256").digest(body).joinToString("") { "%02x".format(it) }
++        val signer = Signature.getInstance("SHA256withRSA")
++        signer.initSign(pair.privateKey())
++        signer.update("hippo|$path|$id|$time|$digest".toByteArray())
++        val b64 = Base64.getEncoder()
 +        val builder = HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}$path"))
-+            .timeout(Duration.ofSeconds(30))
-+            .header("X-Name", user.name)
-+            .header("X-Server-Id", serverId)
++            .timeout(Duration.ofSeconds(120))
++            .header("X-Uuid", id.toString())
++            .header("X-Key", b64.encodeToString(data.key().encoded))
++            .header("X-Key-Expires", data.expiresAt().toEpochMilli().toString())
++            .header("X-Key-Sig", b64.encodeToString(data.keySignature()))
++            .header("X-Time", time.toString())
++            .header("X-Sig", b64.encodeToString(signer.sign()))
 +        headers.forEach { (k, v) -> builder.header(k, v) }
-+        return http.send(builder.POST(body).build(), HttpResponse.BodyHandlers.ofString())
++        return http.send(builder.POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofString())
 +    }
 +
 +    private fun pickFile(): String? = MemoryStack.stackPush().use { stack ->
-+        val filters = stack.mallocPointer(4)
-+        filters.put(stack.UTF8("*.png"))
-+        filters.put(stack.UTF8("*.gif"))
-+        filters.put(stack.UTF8("*.jpg"))
-+        filters.put(stack.UTF8("*.jpeg"))
++        val patterns = listOf("*.png", "*.jpg", "*.jpeg", "*.gif", "*.mp4", "*.mov", "*.m4v")
++        val filters = stack.mallocPointer(patterns.size)
++        patterns.forEach { filters.put(stack.UTF8(it)) }
 +        filters.flip()
-+        TinyFileDialogs.tinyfd_openFileDialog("Pick a picture or GIF for your cape", "", filters, "Pictures and GIFs", false)
-+    }
-+
-+    // ---- Turning a picture or GIF into a cape sheet ----
-+
-+    private data class Sheet(val image: BufferedImage, val frames: Int, val frameMs: Long)
-+
-+    private fun buildSheet(file: File): Sheet {
-+        val pictures = if (file.name.endsWith(".gif", ignoreCase = true)) readGif(file) else {
-+            val image = ImageIO.read(file) ?: error("That file isn't a picture Hippo can read.")
-+            listOf(image) to 100L
-+        }
-+        val frames = pictures.first.take(MAX_FRAMES)
-+        if (frames.isEmpty()) error("That file has no pictures in it.")
-+        val sheet = BufferedImage(FRAME_W, FRAME_H * frames.size, BufferedImage.TYPE_INT_ARGB)
-+        val g = sheet.createGraphics()
-+        frames.forEachIndexed { i, picture -> g.drawImage(capeFrame(picture), 0, i * FRAME_H, null) }
-+        g.dispose()
-+        return Sheet(sheet, frames.size, pictures.second.coerceIn(50L, 5_000L))
-+    }
-+
-+    /**
-+     * A picture that's already a cape texture (twice as wide as tall) is used as it is. Any other
-+     * picture is fitted onto the outside and inside of the cape and onto the elytra wings.
-+     */
-+    private fun capeFrame(picture: BufferedImage): BufferedImage {
-+        val out = BufferedImage(FRAME_W, FRAME_H, BufferedImage.TYPE_INT_ARGB)
-+        val g = out.createGraphics()
-+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
-+        if (picture.width == picture.height * 2) {
-+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
-+            g.drawImage(picture, 0, 0, FRAME_W, FRAME_H, null)
-+            g.dispose()
-+            return out
-+        }
-+        val edge = java.awt.Color(averageEdge(picture), true)
-+        g.color = edge
-+        // Edges of the cape (top, bottom and sides) and the wings' edges take the picture's edge colour
-+        g.fillRect(0, 0, 22 * SCALE, 17 * SCALE)
-+        g.fillRect(22 * SCALE, 0, 24 * SCALE, 22 * SCALE)
-+        // Outside of the cape, the side people see from behind
-+        g.drawImage(picture, 1 * SCALE, 1 * SCALE, 10 * SCALE, 16 * SCALE, null)
-+        // Inside of the cape, mirrored so it lines up with the outside
-+        g.drawImage(picture, 22 * SCALE, 1 * SCALE, 12 * SCALE, 17 * SCALE, 0, 0, picture.width, picture.height, null)
-+        // Elytra wings
-+        g.drawImage(picture, 24 * SCALE, 2 * SCALE, 10 * SCALE, 20 * SCALE, null)
-+        g.drawImage(picture, 46 * SCALE, 2 * SCALE, 36 * SCALE, 22 * SCALE, 0, 0, picture.width, picture.height, null)
-+        g.dispose()
-+        return out
-+    }
-+
-+    private fun averageEdge(image: BufferedImage): Int {
-+        var r = 0L; var gr = 0L; var b = 0L; var n = 0L
-+        fun add(argb: Int) { r += argb shr 16 and 0xFF; gr += argb shr 8 and 0xFF; b += argb and 0xFF; n++ }
-+        for (x in 0 until image.width) { add(image.getRGB(x, 0)); add(image.getRGB(x, image.height - 1)) }
-+        for (y in 0 until image.height) { add(image.getRGB(0, y)); add(image.getRGB(image.width - 1, y)) }
-+        if (n == 0L) return 0xFF000000.toInt()
-+        return (0xFF shl 24) or ((r / n).toInt() shl 16) or ((gr / n).toInt() shl 8) or (b / n).toInt()
-+    }
-+
-+    /** Reads every frame of a GIF, drawing each one over the last as GIFs expect */
-+    private fun readGif(file: File): Pair<List<BufferedImage>, Long> {
-+        val reader = ImageIO.getImageReadersByFormatName("gif").next()
-+        ImageIO.createImageInputStream(file).use { input ->
-+            reader.input = input
-+            val count = reader.getNumImages(true).coerceAtMost(MAX_FRAMES)
-+            var canvas: BufferedImage? = null
-+            val frames = ArrayList<BufferedImage>()
-+            var delaySum = 0L
-+            for (i in 0 until count) {
-+                val frame = reader.read(i)
-+                val meta = reader.getImageMetadata(i).getAsTree("javax_imageio_gif_image_1.0") as IIOMetadataNode
-+                var x = 0; var y = 0
-+                val descriptor = meta.getElementsByTagName("ImageDescriptor").item(0) as? IIOMetadataNode
-+                if (descriptor != null) {
-+                    x = descriptor.getAttribute("imageLeftPosition").toIntOrNull() ?: 0
-+                    y = descriptor.getAttribute("imageTopPosition").toIntOrNull() ?: 0
-+                }
-+                val control = meta.getElementsByTagName("GraphicControlExtension").item(0) as? IIOMetadataNode
-+                val delay = (control?.getAttribute("delayTime")?.toIntOrNull() ?: 10).coerceAtLeast(2) * 10L
-+                delaySum += delay
-+                if (canvas == null) canvas = BufferedImage(maxOf(frame.width + x, 1), maxOf(frame.height + y, 1), BufferedImage.TYPE_INT_ARGB)
-+                val g = canvas.createGraphics()
-+                g.drawImage(frame, x, y, null)
-+                g.dispose()
-+                val copy = BufferedImage(canvas.width, canvas.height, BufferedImage.TYPE_INT_ARGB)
-+                copy.createGraphics().apply { drawImage(canvas, 0, 0, null); dispose() }
-+                frames += copy
-+            }
-+            reader.dispose()
-+            return frames to if (frames.isEmpty()) 100L else delaySum / frames.size
-+        }
-+    }
-+
-+    private fun everyOtherFrame(sheet: BufferedImage, frames: Int): BufferedImage {
-+        val kept = (frames + 1) / 2
-+        val out = BufferedImage(FRAME_W, FRAME_H * kept, BufferedImage.TYPE_INT_ARGB)
-+        val g = out.createGraphics()
-+        for (i in 0 until kept) {
-+            g.drawImage(sheet.getSubimage(0, i * 2 * FRAME_H, FRAME_W, FRAME_H), 0, i * FRAME_H, null)
-+        }
-+        g.dispose()
-+        return out
-+    }
-+
-+    private fun encode(image: BufferedImage): ByteArray = ByteArrayOutputStream().use {
-+        ImageIO.write(image, "png", it)
-+        it.toByteArray()
++        TinyFileDialogs.tinyfd_openFileDialog("Pick a picture, GIF or video for your cape", "", filters, "Pictures, GIFs and videos", false)
 +    }
 +
 +    // ---- Messages ----
@@ -423,9 +575,6 @@ index 0000000..7587b7c
 +    private fun tellError(message: String) {
 +        Minecraft.getInstance().execute { runCatching { Notifications.error("Hippo Capes", message.ifBlank { "Something went wrong." }) } }
 +    }
-+
-+    @Suppress("unused")
-+    private fun localId(): UUID = ClientPlatform.localPlayerUuid()
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
 new file mode 100644
@@ -1890,6 +2039,153 @@ index f4a9806..439dada 100644
  
      @JvmStatic
      //? if = 1.8.9 {
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/StreamingCape.kt b/src/main/kotlin/org/polyfrost/polyplus/client/StreamingCape.kt
+new file mode 100644
+index 0000000..c8cab8f
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/StreamingCape.kt
+@@ -0,0 +1,141 @@
++package org.polyfrost.polyplus.client
++
++import com.mojang.blaze3d.platform.NativeImage
++import net.minecraft.client.Minecraft
++import net.minecraft.client.renderer.texture.DynamicTexture
++import net.minecraft.resources.Identifier
++import org.apache.logging.log4j.LogManager
++import org.polyfrost.polyplus.PolyPlusConstants
++import java.io.ByteArrayInputStream
++import java.util.concurrent.Executors
++import java.util.concurrent.atomic.AtomicReference
++import javax.imageio.ImageIO
++
++/**
++ * A Hippo cape that plays like a video: only the frame on screen is unpacked, on a background
++ * thread, so even a long, sharp animation costs about one texture of memory.
++ */
++class StreamingCape(private val name: String, private val file: HippoCapeFile.Decoded) {
++    private companion object {
++        val LOGGER = LogManager.getLogger("Hippo Client/Capes")
++        val decoder = Executors.newSingleThreadExecutor { Thread(it, "Hippo Client cape frames").apply { isDaemon = true } }
++    }
++
++    /** Cape pixels per Minecraft cape pixel */
++    private val scale = if (file.template) maxOf(1, file.width / 64) else maxOf(1, file.width / 10)
++    private val texW = 64 * scale
++    private val texH = 32 * scale
++
++    private var image: NativeImage? = null
++    private var texture: DynamicTexture? = null
++    private var location: Identifier? = null
++    private var failed = false
++    private var shown = -1
++    private var edge = 0xFF202020.toInt()
++
++    private class Frame(val index: Int, val argb: IntArray, val w: Int, val h: Int)
++    private val ready = AtomicReference<Frame?>(null)
++    @Volatile private var decoding = -1
++
++    fun asResource(): Identifier? {
++        if (failed) return null
++        if (location == null) {
++            if (!Minecraft.getInstance().isSameThread) return null
++            register() ?: return null
++            decodeNow(0)?.let { draw(it, first = true) }
++        }
++        val count = file.frames.size
++        if (count > 1) {
++            val wanted = ((System.nanoTime() / 1_000_000L / file.frameMs) % count).toInt()
++            if (wanted != shown) {
++                val next = ready.get()
++                if (next != null && next.index == wanted) {
++                    ready.set(null)
++                    draw(next, first = false)
++                    request((wanted + 1) % count)
++                } else {
++                    request(wanted)
++                }
++            }
++        }
++        return location
++    }
++
++    fun release() {
++        if (texture == null) return
++        runCatching { Minecraft.getInstance().textureManager.release(texturePath()) }
++        texture = null
++        image = null
++        location = null
++        shown = -1
++    }
++
++    private fun register(): Identifier? = runCatching {
++        val frame = NativeImage(texW, texH, true)
++        val dynamic = DynamicTexture({ "${PolyPlusConstants.ID}:cape/$name" }, frame)
++        Minecraft.getInstance().textureManager.register(texturePath(), dynamic)
++        image = frame
++        texture = dynamic
++        Identifier.fromNamespaceAndPath(PolyPlusConstants.ID, "cape/$name").also { location = it }
++    }.onFailure {
++        failed = true
++        LOGGER.error("Couldn't set up a Hippo cape texture", it)
++    }.getOrNull()
++
++    private fun texturePath(): Identifier = Identifier.fromNamespaceAndPath(PolyPlusConstants.ID, "textures/cape/$name.png")
++
++    private fun request(index: Int) {
++        if (decoding == index || ready.get()?.index == index) return
++        decoding = index
++        decoder.execute {
++            decodeNow(index)?.let { ready.set(it) }
++            if (decoding == index) decoding = -1
++        }
++    }
++
++    private fun decodeNow(index: Int): Frame? = runCatching {
++        val picture = ImageIO.read(ByteArrayInputStream(file.frames[index])) ?: return null
++        val argb = picture.getRGB(0, 0, picture.width, picture.height, null, 0, picture.width)
++        Frame(index, argb, picture.width, picture.height)
++    }.getOrNull()
++
++    private fun draw(frame: Frame, first: Boolean) {
++        val target = image ?: return
++        val dynamic = texture ?: return
++        if (file.template) {
++            blit(target, frame, 0, 0, texW, texH, mirror = false)
++        } else {
++            val s = scale
++            if (first) {
++                edge = averageEdge(frame)
++                for (y in 0 until texH) for (x in 0 until texW) target.setPixel(x, y, edge)
++            }
++            // Outside of the cape (seen from behind), the inside mirrored, then both sides of the elytra
++            blit(target, frame, 1 * s, 1 * s, 10 * s, 16 * s, mirror = false)
++            blit(target, frame, 12 * s, 1 * s, 10 * s, 16 * s, mirror = true)
++            blit(target, frame, 24 * s, 2 * s, 10 * s, 20 * s, mirror = false)
++            blit(target, frame, 36 * s, 2 * s, 10 * s, 20 * s, mirror = true)
++        }
++        dynamic.upload()
++        shown = frame.index
++    }
++
++    private fun blit(target: NativeImage, frame: Frame, x0: Int, y0: Int, w: Int, h: Int, mirror: Boolean) {
++        for (y in 0 until h) {
++            val sy = y * frame.h / h
++            for (x in 0 until w) {
++                val sx = (if (mirror) w - 1 - x else x) * frame.w / w
++                target.setPixel(x0 + x, y0 + y, frame.argb[sy * frame.w + sx])
++            }
++        }
++    }
++
++    private fun averageEdge(frame: Frame): Int {
++        var r = 0L; var g = 0L; var b = 0L; var n = 0L
++        fun add(argb: Int) { r += argb shr 16 and 0xFF; g += argb shr 8 and 0xFF; b += argb and 0xFF; n++ }
++        for (x in 0 until frame.w) { add(frame.argb[x]); add(frame.argb[(frame.h - 1) * frame.w + x]) }
++        for (y in 0 until frame.h) { add(frame.argb[y * frame.w]); add(frame.argb[y * frame.w + frame.w - 1]) }
++        if (n == 0L) return edge
++        return (0xFF shl 24) or ((r / n).toInt() shl 16) or ((g / n).toInt() shl 8) or (b / n).toInt()
++    }
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt
 index 765bc30..61791ab 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt
@@ -2253,6 +2549,318 @@ index 273a047..59216c1 100644
          color = SocialTextSecondary,
          style = PolyTheme.current.typography.label.copy(fontWeight = FontWeight.Normal),
      )
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/CapeCropScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/CapeCropScreen.kt
+new file mode 100644
+index 0000000..60608e1
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/CapeCropScreen.kt
+@@ -0,0 +1,306 @@
++@file:OptIn(ExperimentalOneConfigUiApi::class, ExperimentalDesignUiApi::class)
++
++package org.polyfrost.polyplus.client.gui
++
++import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.background
++import androidx.compose.foundation.gestures.detectDragGestures
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateListOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberUpdatedState
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.Size
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.FilterQuality
++import androidx.compose.ui.graphics.ImageBitmap
++import androidx.compose.ui.graphics.drawscope.Stroke
++import androidx.compose.ui.input.pointer.PointerEventPass
++import androidx.compose.ui.input.pointer.PointerEventType
++import androidx.compose.ui.input.pointer.pointerInput
++import androidx.compose.ui.layout.onSizeChanged
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.unit.IntOffset
++import androidx.compose.ui.unit.IntSize
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.withContext
++import net.minecraft.client.gui.screens.Screen
++import org.polyfrost.compose.backend.asComposeImageBitmap
++import org.polyfrost.compose.render.PolyBitmap
++import org.polyfrost.design.ui.ExperimentalDesignUiApi
++import org.polyfrost.design.ui.components.Text
++import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
++import org.polyfrost.polyplus.client.HippoCapeFile
++import java.awt.RenderingHints
++import java.awt.image.BufferedImage
++import java.io.ByteArrayOutputStream
++import javax.imageio.ImageIO
++import kotlin.math.abs
++import kotlin.math.roundToInt
++
++/**
++ * Lets a player fit a picture, GIF or video to their cape, the way you'd crop a profile picture:
++ * drag the box to move it, scroll to zoom, trim the clip, and watch the cape update as you go.
++ */
++class CapeCropScreen(
++    previousScreen: Screen?,
++    private val source: HippoCapeFile.Source,
++    private val onDone: (crop: HippoCapeFile.Crop?, template: Boolean, start: Int, end: Int) -> Unit,
++) : OverlayScreen(previousScreen) {
++
++    private companion object {
++        const val PREVIEW_FRAMES = 120
++        const val PREVIEW_SIDE = 360
++        val Panel = Color(0xB0101010)
++        val Edge = Color(0x33FFFFFF)
++        val Accent = Color(0xFF2FB35A)
++        val Body = TextStyle(fontSize = 14.sp, color = Color.White)
++        val Dim = TextStyle(fontSize = 12.sp, color = Color(0xFFB0B0B0))
++        val Title = TextStyle(fontSize = 20.sp, color = Color.White)
++    }
++
++    @Composable
++    override fun content(onClose: () -> Unit) {
++        val total = source.frames.size
++        // A few frames shrunk for the preview; the real cape uses every frame at full size
++        val step = maxOf(1, (total + PREVIEW_FRAMES - 1) / PREVIEW_FRAMES)
++        val previews = remember { mutableStateListOf<ImageBitmap>() }
++        LaunchedEffect(Unit) {
++            withContext(Dispatchers.IO) {
++                var i = 0
++                while (i < total) {
++                    val bitmap = runCatching { toBitmap(source.frames[i]) }.getOrNull()
++                    if (bitmap != null) androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot { previews += bitmap }
++                    i += step
++                }
++            }
++        }
++
++        var template by remember { mutableStateOf(source.looksLikeTemplate) }
++        var crop by remember { mutableStateOf(HippoCapeFile.defaultCrop(source)) }
++        var start by remember { mutableIntStateOf(0) }
++        var end by remember { mutableIntStateOf(total) }
++        var clock by remember { mutableIntStateOf(0) }
++
++        // Play the trimmed part on a loop
++        LaunchedEffect(start, end) {
++            clock = start
++            if (total <= 1) return@LaunchedEffect
++            while (true) {
++                delay(source.frameMs)
++                clock = if (clock + 1 >= end) start else clock + 1
++            }
++        }
++        val shown = previews.getOrNull((clock / step).coerceAtMost(previews.size - 1))
++
++        Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) {
++            Column(
++                Modifier.width(760.dp).background(Panel).padding(20.dp),
++                verticalArrangement = Arrangement.spacedBy(14.dp),
++            ) {
++                Text("Fit your cape", style = Title)
++                Text(
++                    if (template) "Using the whole file as a cape texture, like a normal Minecraft cape."
++                    else "Drag the box to choose what shows on your cape. Scroll to zoom in or out.",
++                    style = Dim,
++                )
++
++                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
++                    // The picked file with the crop box on top
++                    var area by remember { mutableStateOf(IntSize.Zero) }
++                    val scale = if (area.width == 0) 1f else minOf(area.width.toFloat() / source.width, area.height.toFloat() / source.height)
++                    val drawW = source.width * scale
++                    val drawH = source.height * scale
++                    val left = (area.width - drawW) / 2f
++                    val top = (area.height - drawH) / 2f
++                    Canvas(
++                        Modifier
++                            .size(440.dp, 360.dp)
++                            .background(Color(0xFF0A0A0A))
++                            .onSizeChanged { area = it }
++                            .pointerInput(template) {
++                                if (template) return@pointerInput
++                                detectDragGestures { change, drag ->
++                                    change.consume()
++                                    val s = if (scale == 0f) 1f else scale
++                                    crop = moved(crop, (drag.x / s).roundToInt(), (drag.y / s).roundToInt())
++                                }
++                            }
++                            .pointerInput(template) {
++                                if (template) return@pointerInput
++                                awaitPointerEventScope {
++                                    while (true) {
++                                        val event = awaitPointerEvent(PointerEventPass.Initial)
++                                        if (event.type != PointerEventType.Scroll) continue
++                                        val dy = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
++                                        if (dy == 0f) continue
++                                        event.changes.forEach { it.consume() }
++                                        crop = zoomed(crop, if (dy > 0) 1.1f else 1f / 1.1f)
++                                    }
++                                }
++                            },
++                    ) {
++                        val image = shown ?: return@Canvas
++                        drawImage(
++                            image,
++                            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
++                            dstSize = IntSize(drawW.roundToInt(), drawH.roundToInt()),
++                            filterQuality = FilterQuality.Low,
++                        )
++                        if (!template) {
++                            val box = Offset(left + crop.x * scale, top + crop.y * scale)
++                            val boxSize = Size(crop.w * scale, crop.h * scale)
++                            val shade = Color(0x99000000)
++                            drawRect(shade, Offset(left, top), Size(drawW, box.y - top))
++                            drawRect(shade, Offset(left, box.y + boxSize.height), Size(drawW, top + drawH - box.y - boxSize.height))
++                            drawRect(shade, Offset(left, box.y), Size(box.x - left, boxSize.height))
++                            drawRect(shade, Offset(box.x + boxSize.width, box.y), Size(left + drawW - box.x - boxSize.width, boxSize.height))
++                            drawRect(Color.White, box, boxSize, style = Stroke(2.dp.toPx()))
++                        }
++                    }
++
++                    // What other players will see on your back
++                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                        Text("On your back", style = Body)
++                        Canvas(Modifier.size(160.dp, 256.dp).background(Color(0xFF0A0A0A))) {
++                            val image = shown ?: return@Canvas
++                            val k = image.width.toFloat() / source.width
++                            if (template) {
++                                // The back of the cape sits at (1,1) to (11,17) on a 64 by 32 texture
++                                val u = image.width / 64f
++                                drawImage(
++                                    image,
++                                    srcOffset = IntOffset(u.roundToInt(), u.roundToInt()),
++                                    srcSize = IntSize((10 * u).roundToInt().coerceAtLeast(1), (16 * u).roundToInt().coerceAtLeast(1)),
++                                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
++                                    filterQuality = FilterQuality.None,
++                                )
++                            } else {
++                                drawImage(
++                                    image,
++                                    srcOffset = IntOffset((crop.x * k).roundToInt(), (crop.y * k).roundToInt()),
++                                    srcSize = IntSize((crop.w * k).roundToInt().coerceAtLeast(1), (crop.h * k).roundToInt().coerceAtLeast(1)),
++                                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
++                                    filterQuality = FilterQuality.Low,
++                                )
++                            }
++                        }
++                        McButton(
++                            if (template) "Mode: Full texture" else "Mode: Picture",
++                            { template = !template },
++                            Modifier.width(200.dp),
++                        )
++                    }
++                }
++
++                if (source.animated) {
++                    TrimBar(total, start, end, clock) { s, e -> start = s; end = e }
++                    val seconds = { f: Int -> "%.1f s".format(f * source.frameMs / 1000.0) }
++                    Text("Plays ${seconds(start)} to ${seconds(end)} (${seconds(end - start)} long). Sound is removed.", style = Dim)
++                }
++
++                Text("Capes can be up to 20 MB. If yours is bigger, Hippo drops every other frame until it fits.", style = Dim)
++
++                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                    Spacer(Modifier.weight(1f))
++                    McButton("Cancel", onClose, Modifier.width(160.dp))
++                    McButton("Use this cape", {
++                        val chosenCrop = if (template) null else crop
++                        val s = start
++                        val e = end
++                        val t = template
++                        onClose()
++                        onDone(chosenCrop, t, s, e)
++                    }, Modifier.width(200.dp))
++                }
++            }
++        }
++    }
++
++    @Composable
++    private fun TrimBar(total: Int, start: Int, end: Int, playing: Int, onChange: (Int, Int) -> Unit) {
++        var width by remember { mutableIntStateOf(1) }
++        var dragging by remember { mutableIntStateOf(0) } // 1 = start handle, 2 = end handle
++        val latestStart = rememberUpdatedState(start)
++        val latestEnd = rememberUpdatedState(end)
++        Canvas(
++            Modifier
++                .fillMaxWidth()
++                .height(28.dp)
++                .onSizeChanged { width = maxOf(1, it.width) }
++                .pointerInput(total) {
++                    detectDragGestures(
++                        onDragStart = { at ->
++                            val sx = latestStart.value.toFloat() / total * width
++                            val ex = latestEnd.value.toFloat() / total * width
++                            dragging = if (abs(at.x - sx) <= abs(at.x - ex)) 1 else 2
++                        },
++                        onDragEnd = { dragging = 0 },
++                    ) { change, _ ->
++                        change.consume()
++                        val frame = (change.position.x / width * total).roundToInt().coerceIn(0, total)
++                        if (dragging == 1) onChange(frame.coerceAtMost(latestEnd.value - 1), latestEnd.value)
++                        else onChange(latestStart.value, frame.coerceAtLeast(latestStart.value + 1))
++                    }
++                },
++        ) {
++            val sx = start.toFloat() / total * size.width
++            val ex = end.toFloat() / total * size.width
++            val mid = size.height / 2f
++            drawRect(Color(0x33FFFFFF), Offset(0f, mid - 3.dp.toPx()), Size(size.width, 6.dp.toPx()))
++            drawRect(Accent, Offset(sx, mid - 3.dp.toPx()), Size(ex - sx, 6.dp.toPx()))
++            val px = playing.toFloat() / total * size.width
++            drawRect(Color.White, Offset(px - 1f, 4.dp.toPx()), Size(2f, size.height - 8.dp.toPx()))
++            for (x in listOf(sx, ex)) drawRect(Color.White, Offset(x - 4.dp.toPx(), 0f), Size(8.dp.toPx(), size.height))
++        }
++    }
++
++    private fun moved(c: HippoCapeFile.Crop, dx: Int, dy: Int) = c.copy(
++        x = (c.x + dx).coerceIn(0, maxOf(0, source.width - c.w)),
++        y = (c.y + dy).coerceIn(0, maxOf(0, source.height - c.h)),
++    )
++
++    private fun zoomed(c: HippoCapeFile.Crop, factor: Float): HippoCapeFile.Crop {
++        val biggest = HippoCapeFile.defaultCrop(source)
++        val w = (c.w * factor).roundToInt().coerceIn(10, biggest.w)
++        val h = w * 16 / 10
++        val cx = c.x + c.w / 2
++        val cy = c.y + c.h / 2
++        return moved(HippoCapeFile.Crop(cx - w / 2, cy - h / 2, w, h), 0, 0)
++    }
++
++    private fun toBitmap(frame: BufferedImage): ImageBitmap? {
++        val k = minOf(1.0, PREVIEW_SIDE.toDouble() / maxOf(frame.width, frame.height))
++        val w = maxOf(1, (frame.width * k).toInt())
++        val h = maxOf(1, (frame.height * k).toInt())
++        val small = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
++        small.createGraphics().apply {
++            setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
++            drawImage(frame, 0, 0, w, h, null)
++            dispose()
++        }
++        val bytes = ByteArrayOutputStream().use { ImageIO.write(small, "png", it); it.toByteArray() }
++        return PolyBitmap.decode(bytes)?.asComposeImageBitmap()
++    }
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt
 index 8aa3944..975c52f 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/ClientWatermark.kt
