@@ -1053,14 +1053,15 @@ index 0000000..1a5c061
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoModsMenu.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoModsMenu.kt
 new file mode 100644
-index 0000000..0759934
+index 0000000..7b7ee8a
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoModsMenu.kt
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,62 @@
 +package org.polyfrost.polyplus.client
 +
 +import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 +import org.apache.logging.log4j.LogManager
++import org.polyfrost.polyplus.PolyPlusConstants
 +import org.polyfrost.oneconfig.internal.ThemeConfig
 +import org.polyfrost.oneconfig.internal.ui.api.ConfigRegistry
 +import org.polyfrost.oneconfig.internal.ui.api.ConfigSource
