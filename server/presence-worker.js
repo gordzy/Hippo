@@ -32,6 +32,7 @@ const SEEN_FOR_MS = 3 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STORAGE_CAP_BYTES = 9.5 * 1024 * 1024 * 1024;
 const MAX_CAPE_BYTES = 20 * 1024 * 1024;
+const MAX_CAPES_PER_PLAYER = 20;
 const DAILY_CHANGES = 10;
 // Hippo cape files start with "HCAP"
 const CAPE_MAGIC = [0x48, 0x43, 0x41, 0x50];
@@ -53,6 +54,12 @@ export default {
       if (url.pathname === "/beat" && request.method === "POST") return await beat(request, env);
       const cape = url.pathname.match(/^\/cape\/([0-9a-f-]{36})\.hcap$/i);
       if (cape && request.method === "GET") return await download(cape[1].toLowerCase(), env);
+      const old = url.pathname.match(/^\/cape\/([0-9a-f-]{36})\/([0-9]+)\.hcap$/i);
+      if (old && request.method === "GET") return await downloadVersion(old[1].toLowerCase(), old[2], env);
+      const history = url.pathname.match(/^\/cape\/history\/([0-9a-f-]{36})$/i);
+      if (history && request.method === "GET") return await capeHistory(history[1].toLowerCase(), env);
+      if (url.pathname === "/cape/select" && request.method === "POST") return await select(request, env);
+      if (url.pathname === "/cape/delete" && request.method === "POST") return await deleteVersion(request, env);
       if (url.pathname === "/cape/upload" && request.method === "POST") return await upload(request, env);
       if (url.pathname === "/cape/remove" && request.method === "POST") return await remove(request, env);
       if (url.pathname === "/cape/settings" && request.method === "POST") return await settings(request, env);
@@ -91,8 +98,12 @@ async function beat(request, env) {
   return text(lines.join("\n"), 200, { "Cache-Control": "no-store" });
 }
 
+// Every cape a player uploads is kept (capes/<id>/<version>.hcap, listed in cape_history), so they
+// can switch back to an old one. The capes table says which one they wear.
 async function download(id, env) {
-  const object = await env.CAPES.get("capes/" + id + ".hcap");
+  const row = await env.DB.prepare("SELECT updated FROM capes WHERE id = ?1").bind(id).first();
+  let object = row ? await env.CAPES.get("capes/" + id + "/" + row.updated + ".hcap") : null;
+  if (!object) object = await env.CAPES.get("capes/" + id + ".hcap");
   if (!object) return text("no cape", 404);
   return new Response(object.body, {
     headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=300" },
@@ -112,15 +123,20 @@ async function upload(request, env) {
   const frames = clamp(Number(request.headers.get("X-Frames") || 1), 1, 5000);
   const frameMs = clamp(Number(request.headers.get("X-Frame-Ms") || 100), 20, 5000);
 
-  const existing = await env.DB.prepare("SELECT size FROM capes WHERE id = ?1").bind(id).first();
-  const after = (await usedBytes(env)) - (existing?.size ?? 0) + body.length;
-  if (after > STORAGE_CAP_BYTES) return text("cape storage is full", 507);
+  await migrateLegacy(id, env);
+  const kept = await env.DB.prepare("SELECT COUNT(*) AS n FROM cape_history WHERE id = ?1").bind(id).first();
+  if ((kept?.n ?? 0) >= MAX_CAPES_PER_PLAYER) return text("you have " + MAX_CAPES_PER_PLAYER + " capes saved, delete one first", 409);
+  if ((await usedBytes(env)) + body.length > STORAGE_CAP_BYTES) return text("cape storage is full", 507);
 
-  await env.CAPES.put("capes/" + id + ".hcap", body, { httpMetadata: { contentType: "application/octet-stream" } });
   const now = Date.now();
-  await env.DB.prepare(
-    "INSERT INTO capes (id, frames, frame_ms, prefer_official, updated, size) VALUES (?1, ?2, ?3, 0, ?4, ?5) ON CONFLICT(id) DO UPDATE SET frames = ?2, frame_ms = ?3, updated = ?4, size = ?5",
-  ).bind(id, frames, frameMs, now, body.length).run();
+  await env.CAPES.put("capes/" + id + "/" + now + ".hcap", body, { httpMetadata: { contentType: "application/octet-stream" } });
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO cape_history (id, version, frames, frame_ms, size) VALUES (?1, ?2, ?3, ?4, ?5)")
+      .bind(id, now, frames, frameMs, body.length),
+    env.DB.prepare(
+      "INSERT INTO capes (id, frames, frame_ms, prefer_official, updated, size) VALUES (?1, ?2, ?3, 0, ?4, ?5) ON CONFLICT(id) DO UPDATE SET frames = ?2, frame_ms = ?3, updated = ?4, size = ?5",
+    ).bind(id, frames, frameMs, now, body.length),
+  ]);
   return text(String(now));
 }
 
@@ -128,9 +144,73 @@ async function remove(request, env) {
   const id = await verify(request, "/cape/remove", new Uint8Array(await request.arrayBuffer()), env);
   if (!id) return text("could not confirm your Minecraft account", 401);
   if (!(await spendChange(id, env))) return text("too many cape changes today, try again tomorrow", 429);
-  await env.CAPES.delete("capes/" + id + ".hcap");
+  // Stops wearing a Hippo cape; the saved capes stay so the player can pick one again
+  await migrateLegacy(id, env);
   await env.DB.prepare("DELETE FROM capes WHERE id = ?1").bind(id).run();
   return text("removed");
+}
+
+async function downloadVersion(id, version, env) {
+  const object = await env.CAPES.get("capes/" + id + "/" + version + ".hcap");
+  if (!object) return text("no cape", 404);
+  return new Response(object.body, {
+    headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=86400" },
+  });
+}
+
+async function capeHistory(id, env) {
+  await migrateLegacy(id, env);
+  const wearing = await env.DB.prepare("SELECT updated FROM capes WHERE id = ?1").bind(id).first();
+  const { results } = await env.DB.prepare(
+    "SELECT version, size, frames, frame_ms FROM cape_history WHERE id = ?1 ORDER BY version DESC",
+  ).bind(id).all();
+  const lines = results.map((r) =>
+    [r.version, r.size, r.frames, r.frame_ms, wearing && wearing.updated === r.version ? 1 : 0].join(" "),
+  );
+  return text(lines.join("\n"), 200, { "Cache-Control": "no-store" });
+}
+
+async function select(request, env) {
+  const body = new Uint8Array(await request.arrayBuffer());
+  const id = await verify(request, "/cape/select", body, env);
+  if (!id) return text("could not confirm your Minecraft account", 401);
+  const version = Number(new TextDecoder().decode(body).trim());
+  const row = await env.DB.prepare("SELECT frames, frame_ms, size FROM cape_history WHERE id = ?1 AND version = ?2")
+    .bind(id, version).first();
+  if (!row) return text("no such cape", 404);
+  if (!(await spendChange(id, env))) return text("too many cape changes today, try again tomorrow", 429);
+  await env.DB.prepare(
+    "INSERT INTO capes (id, frames, frame_ms, prefer_official, updated, size) VALUES (?1, ?2, ?3, 0, ?4, ?5) ON CONFLICT(id) DO UPDATE SET frames = ?2, frame_ms = ?3, updated = ?4, size = ?5",
+  ).bind(id, row.frames, row.frame_ms, version, row.size).run();
+  return text("wearing");
+}
+
+async function deleteVersion(request, env) {
+  const body = new Uint8Array(await request.arrayBuffer());
+  const id = await verify(request, "/cape/delete", body, env);
+  if (!id) return text("could not confirm your Minecraft account", 401);
+  const version = Number(new TextDecoder().decode(body).trim());
+  if (!Number.isFinite(version)) return text("no such cape", 404);
+  await env.CAPES.delete("capes/" + id + "/" + version + ".hcap");
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM cape_history WHERE id = ?1 AND version = ?2").bind(id, version),
+    env.DB.prepare("DELETE FROM capes WHERE id = ?1 AND updated = ?2").bind(id, version),
+  ]);
+  return text("deleted");
+}
+
+// Capes uploaded before history existed sit at capes/<id>.hcap: move them into the history
+async function migrateLegacy(id, env) {
+  const row = await env.DB.prepare("SELECT updated, frames, frame_ms, size FROM capes WHERE id = ?1").bind(id).first();
+  if (!row) return;
+  const known = await env.DB.prepare("SELECT 1 AS x FROM cape_history WHERE id = ?1 AND version = ?2").bind(id, row.updated).first();
+  if (known) return;
+  const legacy = await env.CAPES.get("capes/" + id + ".hcap");
+  if (!legacy) return;
+  await env.CAPES.put("capes/" + id + "/" + row.updated + ".hcap", await legacy.arrayBuffer(), { httpMetadata: { contentType: "application/octet-stream" } });
+  await env.DB.prepare("INSERT INTO cape_history (id, version, frames, frame_ms, size) VALUES (?1, ?2, ?3, ?4, ?5)")
+    .bind(id, row.updated, row.frames, row.frame_ms, row.size).run();
+  await env.CAPES.delete("capes/" + id + ".hcap");
 }
 
 async function settings(request, env) {
@@ -323,7 +403,9 @@ async function deleteBackground(bgId, env) {
 }
 
 async function usedBytes(env) {
-  const capes = await env.DB.prepare("SELECT COALESCE(SUM(size), 0) AS total FROM capes").first();
+  const capes = await env.DB.prepare(
+    "SELECT (SELECT COALESCE(SUM(size), 0) FROM cape_history) + (SELECT COALESCE(SUM(c.size), 0) FROM capes c WHERE NOT EXISTS (SELECT 1 FROM cape_history h WHERE h.id = c.id AND h.version = c.updated)) AS total",
+  ).first();
   const backgrounds = await env.DB.prepare("SELECT COALESCE(SUM(size), 0) AS total FROM backgrounds").first();
   return (capes?.total ?? 0) + (backgrounds?.total ?? 0);
 }
