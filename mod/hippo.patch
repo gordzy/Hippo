@@ -490,13 +490,16 @@ index 0000000..3a56d36
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
 new file mode 100644
-index 0000000..9d333de
+index 0000000..d7f2744
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
-@@ -0,0 +1,297 @@
+@@ -0,0 +1,384 @@
 +package org.polyfrost.polyplus.client
 +
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.setValue
 +import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
++import org.polyfrost.compose.backend.asComposeImageBitmap
 +import net.fabricmc.loader.api.FabricLoader
 +import net.minecraft.client.Minecraft
 +import org.apache.logging.log4j.LogManager
@@ -713,6 +716,89 @@ index 0000000..9d333de
 +                val mb = "%.1f".format(bytes.size / 1048576.0)
 +                tell("Your cape is up ($mb MB). Other Hippo players will see it within a minute.")
 +                HippoPresence.refreshSoon()
++                refreshSaved()
++            } else {
++                tellError(result.body())
++            }
++        }
++    }
++
++    // ---- Saved capes: every cape the player has uploaded, kept on the server so they can switch back ----
++
++    class Saved(val version: Long, val size: Long, val frames: Int, val frameMs: Long, val wearing: Boolean) {
++        var still by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
++    }
++
++    /** The capes picker on the title screen */
++    var pickerOpen by androidx.compose.runtime.mutableStateOf(false)
++    val saved = androidx.compose.runtime.mutableStateListOf<Saved>()
++    var savedStatus by androidx.compose.runtime.mutableStateOf<String?>(null)
++    private val mineDir: File by lazy { FabricLoader.getInstance().configDir.resolve("hippo/capes/mine").toFile().also { it.mkdirs() } }
++
++    fun openPicker() {
++        pickerOpen = true
++        refreshSaved()
++    }
++
++    fun refreshSaved() {
++        val id = Minecraft.getInstance().user.profileId ?: return
++        savedStatus = "Loading your capes..."
++        Thread({
++            try {
++                val request = HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}/cape/history/$id")).timeout(Duration.ofSeconds(15)).GET().build()
++                val body = http.send(request, HttpResponse.BodyHandlers.ofString()).body()
++                val list = body.lines().mapNotNull { line ->
++                    val p = line.trim().split(" ")
++                    if (p.size < 5) null else Saved(p[0].toLong(), p[1].toLong(), p[2].toInt(), p[3].toLong(), p[4] == "1")
++                }
++                Minecraft.getInstance().execute {
++                    saved.clear()
++                    saved.addAll(list)
++                    savedStatus = if (list.isEmpty()) "You haven't uploaded a cape yet." else null
++                }
++                for (item in list) loadStill(id, item)
++            } catch (e: Throwable) {
++                Minecraft.getInstance().execute { savedStatus = "Couldn't reach Hippo's server." }
++            }
++        }, "Hippo Client saved capes").apply { isDaemon = true }.start()
++    }
++
++    private fun loadStill(id: UUID, item: Saved) {
++        runCatching {
++            val file = File(mineDir, "${item.version}.hcap")
++            val bytes = if (file.isFile) file.readBytes() else {
++                val request = HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}/cape/$id/${item.version}.hcap")).timeout(Duration.ofSeconds(60)).GET().build()
++                val response = http.send(request, HttpResponse.BodyHandlers.ofByteArray())
++                if (response.statusCode() != 200) return
++                response.body().also { runCatching { Files.write(file.toPath(), it) } }
++            }
++            val decoded = HippoCapeFile.read(bytes)
++            val image = org.polyfrost.compose.render.PolyBitmap.decode(decoded.frames.first())?.asComposeImageBitmap()
++            Minecraft.getInstance().execute { item.still = image }
++        }
++    }
++
++    fun wear(item: Saved) {
++        background("cape change") {
++            val result = signedPost("/cape/select", item.version.toString().toByteArray(), emptyMap())
++            if (result.statusCode() == 200) {
++                tell("Wearing that cape now. Other Hippo players will see it within a minute.")
++                HippoPresence.refreshSoon()
++                refreshSaved()
++            } else {
++                tellError(result.body())
++            }
++        }
++    }
++
++    fun delete(item: Saved) {
++        background("cape delete") {
++            val result = signedPost("/cape/delete", item.version.toString().toByteArray(), emptyMap())
++            if (result.statusCode() == 200) {
++                File(mineDir, "${item.version}.hcap").delete()
++                tell("Cape deleted.")
++                if (item.wearing) HippoPresence.refreshSoon()
++                refreshSaved()
 +            } else {
 +                tellError(result.body())
 +            }
@@ -724,8 +810,9 @@ index 0000000..9d333de
 +        background("cape removal") {
 +            val result = signedPost("/cape/remove", ByteArray(0), emptyMap())
 +            if (result.statusCode() == 200) {
-+                tell("Your Hippo cape is removed.")
++                tell("You're not wearing a Hippo cape now. Your saved capes are still here.")
 +                HippoPresence.refreshSoon()
++                refreshSaved()
 +            } else {
 +                tellError(result.body())
 +            }
@@ -1403,10 +1490,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..0c76cdc 100644
+index 2f844b9..bcec201 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,513 @@
+@@ -1,354 +1,515 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -1977,6 +2064,8 @@ index 2f844b9..0c76cdc 100644
 +        step("hippo menu reset") { hippoMenuReset() }
 +        step("hippo menu look") { hippoMenuLook() }
 +        step("hippo mods menu") { HippoModsMenu.start() }
++        // Start preparing the chosen menu background while the game loads, so it's ready by the title screen
++        step("hippo background") { org.polyfrost.polyplus.client.backgrounds.HippoBackgrounds.load() }
 +        step("hippo launcher settings") { HippoLauncherSettings.start() }
 +        step("hippo presence") { HippoPresence.start() }
 +        step("pixel icons") { registerPolyPlusPixelIcons() }
@@ -2886,10 +2975,10 @@ index 0000000..93dbc20
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..d6c5ed0
+index 0000000..8d4a4a0
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,235 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -2968,6 +3057,8 @@ index 0000000..d6c5ed0
 +            json.get("style")?.asInt?.let { style = it.coerceIn(0, 5) }
 +        }
 +        refreshMine()
++        // A built-in that hasn't been turned into frames yet starts now, in the background
++        runCatching { playable(selected) }
 +    }
 +
 +    private fun save() {
@@ -4085,10 +4176,10 @@ index dc7f5b2..4e91d36 100644
      
  }
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt
-index bfaad66..9a361f2 100644
+index bfaad66..796f359 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt
-@@ -10,6 +10,7 @@ import androidx.compose.animation.core.RepeatMode
+@@ -10,12 +10,14 @@ import androidx.compose.animation.core.RepeatMode
  import androidx.compose.animation.core.infiniteRepeatable
  import androidx.compose.animation.core.tween
  import androidx.compose.foundation.background
@@ -4096,7 +4187,23 @@ index bfaad66..9a361f2 100644
  import androidx.compose.foundation.clickable
  import androidx.compose.foundation.hoverable
  import androidx.compose.foundation.interaction.MutableInteractionSource
-@@ -233,27 +234,20 @@ internal fun AccountSwitcherContent(actions: AccountActions, onClose: () -> Unit
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
++import androidx.compose.ui.draw.drawBehind
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxHeight
+ import androidx.compose.foundation.layout.fillMaxSize
+@@ -101,7 +103,7 @@ import java.util.UUID
+ internal enum class AccountsPage(val title: String) {
+     Home("Accounts"),
+     AddMicrosoft("Add Microsoft account"),
+-    AddOffline("Add offline account"),
++    AddOffline("Add offline account (no login)"),
+     OnlineServices("Online services"),
+ }
+ 
+@@ -233,27 +235,20 @@ internal fun AccountSwitcherContent(actions: AccountActions, onClose: () -> Unit
                  .background(SocialWindowScrim)
                  .notFocusable()
                  .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = close),
@@ -4132,8 +4239,67 @@ index bfaad66..9a361f2 100644
                  Column(Modifier.weight(1f).fillMaxHeight()) {
                      Announce("Accounts")
                      val page = state.page
-@@ -283,10 +277,7 @@ private fun AccountsHome(state: AccountsPanelState) {
-                 DrillRow("user-plus-01", "Add offline account", null, { state.open(AccountsPage.AddOffline) }, enabled = actions.idle)
+@@ -265,6 +260,54 @@ internal fun AccountSwitcherContent(actions: AccountActions, onClose: () -> Unit
+     }
+ }
+ 
++/**
++ * Hippo: the account list opens as part of the account button, one box that grows downward,
++ * in the same see-through fill and edge as the other title buttons.
++ */
++@Composable
++internal fun HippoAccountDropdown(
++    open: Boolean,
++    onOpenChange: (Boolean) -> Unit,
++    modifier: Modifier = Modifier,
++    button: @Composable (framed: Boolean) -> Unit,
++) {
++    val actions = rememberAccountActions()
++    val state = remember(actions) { AccountsPanelState(actions) }
++    LaunchedEffect(open) { if (open) actions.reload() }
++    val close = {
++        state.reset()
++        onOpenChange(false)
++    }
++    androidx.compose.foundation.layout.Column(
++        modifier
++            .then(
++                if (open) Modifier.drawBehind {
++                    drawRect(Color(0x99000000))
++                    hippoButtonEdge(Color(0x33FFFFFF))
++                } else Modifier,
++            ),
++    ) {
++        button(!open)
++        if (open) {
++            EscapeCloses { if (!state.back()) close() }
++            Box(
++                Modifier
++                    .fillMaxWidth()
++                    .height(360.dp)
++                    .notFocusable()
++                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {},
++            ) {
++                Column(Modifier.fillMaxSize()) {
++                    Announce("Accounts")
++                    val page = state.page
++                    PanelHeader(page.title, close, if (page != AccountsPage.Home) ({ state.back() }) else null)
++                    Box(Modifier.weight(1f).fillMaxWidth()) { AccountsPanelContent(state) }
++                }
++            }
++        }
++    }
++}
++
+ @Composable
+ private fun AccountsHome(state: AccountsPanelState) {
+     val actions = state.actions
+@@ -280,13 +323,10 @@ private fun AccountsHome(state: AccountsPanelState) {
+                 }
+                 if (state.page == AccountsPage.Home) AccountError(actions.error, actions.errorSteps)
+                 DrillRow("globe-01", "Add Microsoft account", null, { state.open(AccountsPage.AddMicrosoft) }, enabled = actions.idle)
+-                DrillRow("user-plus-01", "Add offline account", null, { state.open(AccountsPage.AddOffline) }, enabled = actions.idle)
++                DrillRow("user-plus-01", "Add offline account (no login)", null, { state.open(AccountsPage.AddOffline) }, enabled = actions.idle)
              }
          }
 -        PanelSection("Connected", divider = showAccounts) {
@@ -4144,7 +4310,7 @@ index bfaad66..9a361f2 100644
      }
  }
  
-@@ -426,7 +417,7 @@ private fun DiscordRow() {
+@@ -426,7 +466,7 @@ private fun DiscordRow() {
      val name = with(DiscordLink) { link?.label() }
      val signedOut = state.unavailable == DiscordLink.Unavailable.SignedOut
      val subtitle = when {
@@ -4559,7 +4725,7 @@ index 7aed22e..b80f8ea 100644
      @JvmStatic
      fun switchToPolyPlusMenu() = switchTo(MainMenuChoice.POLYPLUS)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
-index e940642..2ae0692 100644
+index e940642..d4dcd75 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 @@ -16,6 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
@@ -4605,7 +4771,16 @@ index e940642..2ae0692 100644
  internal const val REFERENCE_GUI_SCALE = 2f
  
  internal const val GUI_DENSITY_TRIM = 0.88f
-@@ -161,7 +174,51 @@ internal fun MenuPlayerPreview(modifier: Modifier) {
+@@ -149,6 +162,8 @@ internal fun menuPreviewSpec(): MenuPreviewSpec {
+ }
+ 
+ internal const val MENU_PREVIEW_YAW = 180f + 22.9f
++internal const val HIPPO_PLAYER_YAW = 35f
++internal const val HIPPO_PLAYER_TILT = 10f
+ 
+ @Composable
+ internal fun MenuPlayerPreview(modifier: Modifier) {
+@@ -161,7 +176,55 @@ internal fun MenuPlayerPreview(modifier: Modifier) {
              verticalAnchor = 1.0f,
              initialYaw = MENU_PREVIEW_YAW,
              live = true,
@@ -4652,13 +4827,17 @@ index e940642..2ae0692 100644
 +            // above the head and below the feet
 +            modelScale = 0.42f,
 +            verticalAnchor = 0.5f,
-+            initialYaw = MENU_PREVIEW_YAW - 180f,
++            // Essential's angle: turned about 35 degrees toward the menu, seen from slightly above.
++            // Still unless dragged; the head follows the mouse
++            initialYaw = HIPPO_PLAYER_YAW,
++            cameraTiltDeg = HIPPO_PLAYER_TILT,
 +            live = true,
 +            autoSpin = false,
++            allowDrag = true,
          )
      }
  }
-@@ -248,11 +305,12 @@ internal fun themeToggle(): ThemeToggle? {
+@@ -248,11 +311,12 @@ internal fun themeToggle(): ThemeToggle? {
  @Composable
  internal fun FooterBrandText(platform: String, fontSize: TextUnit = 13.sp, primary: Color = PolyTheme.current.onMedia, secondary: Color = SocialTextSecondary) {
      val bodyFont = PolyTheme.current.fontFamily
@@ -4673,7 +4852,17 @@ index e940642..2ae0692 100644
              }
              withStyle(SpanStyle(color = secondary, fontFamily = bodyFont)) {
                  append("   ")
-@@ -331,19 +389,72 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
+@@ -289,7 +353,8 @@ internal fun CopyrightText(
+     /*val link: Modifier = Modifier
+     val underline: TextDecoration? = null
+     *///?}
+-    Text(COPYRIGHT_TEXT, modifier = modifier.then(link), color = color, style = PolyTheme.current.typography.body.copy(fontSize = fontSize, textDecoration = underline), maxLines = maxLines, softWrap = maxLines != 1, textAlign = textAlign)
++    // Hippo: outlined so it reads on light backgrounds too
++    OutlinedText(COPYRIGHT_TEXT, color, PolyTheme.current.typography.body.copy(fontSize = fontSize, textDecoration = underline, textAlign = textAlign), modifier.then(link), outline = 1.dp)
+ }
+ 
+ internal val MenuMutedIcon: Color
+@@ -331,19 +396,69 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
  @Composable
  internal fun Modifier.menuButtonFrost(): Modifier = sceneFrost(ButtonDefaults.shape)
  
@@ -4687,19 +4876,22 @@ index e940642..2ae0692 100644
 +    contentDescription: String = label,
 +    leading: @Composable () -> Unit = {},
 +    trailing: @Composable () -> Unit = {},
++    // Off when the button sits inside a box that already draws the fill and edge (the account drop-down)
++    framed: Boolean = true,
 +) {
 +    val hovered by interactionSource.collectIsHoveredAsState()
 +    // BatMod's hover: the button fades paler, the text turns yellow, and a white diagonal line
 +    // slides across while hovered, sliding back when the cursor leaves
 +    val fill by animateColorAsState(if (hovered) Color(0x99787878) else Color(0x66000000), tween(180))
-+    val edge by animateColorAsState(if (hovered) Color(0x80FFFFFF) else Color(0x1AFFFFFF), tween(180))
++    // A dark outer edge with a faint light line inside, so the outline shows on light and dark backgrounds
++    val edge by animateColorAsState(if (hovered) Color(0x80FFFFFF) else Color(0x33FFFFFF), tween(180))
 +    val textColor by animateColorAsState(if (hovered) Color(0xFFFFFF55) else Color.White, tween(180))
 +    val sweep by androidx.compose.animation.core.animateFloatAsState(if (hovered) 1f else 0f, tween(420))
 +    Box(
 +        modifier
 +            .height(44.dp)
 +            .drawBehind {
-+                drawRect(fill)
++                if (framed) drawRect(fill)
 +                if (sweep > 0f) {
 +                    // A slanted white bar travelling from the left edge to the right
 +                    val slant = size.height * 0.6f
@@ -4714,11 +4906,7 @@ index e940642..2ae0692 100644
 +                    }
 +                    clipRect { drawPath(path, Color(0x99FFFFFF)) }
 +                }
-+                val line = 1.dp.toPx()
-+                drawRect(edge, Offset.Zero, Size(size.width, line))
-+                drawRect(edge, Offset(0f, size.height - line), Size(size.width, line))
-+                drawRect(edge, Offset.Zero, Size(line, size.height))
-+                drawRect(edge, Offset(size.width - line, 0f), Size(line, size.height))
++                if (framed) hippoButtonEdge(edge)
 +            }
 +            .hoverable(interactionSource)
 +            .control(contentDescription, onClick, shape = RectangleShape, indication = false, interactionSource = interactionSource)
@@ -4727,9 +4915,7 @@ index e940642..2ae0692 100644
 +        Box(Modifier.align(Alignment.CenterStart)) { leading() }
 +        val style = MenuButtonLabel.copy(fontSize = 18.sp)
 +        Box(Modifier.align(Alignment.Center)) {
-+            // A strong, dark shadow so the text reads over any background
-+            Text(label, modifier = Modifier.offset(x = 2.dp, y = 2.dp), color = Color(0xE0101010), style = style, maxLines = 1, softWrap = false)
-+            Text(label, color = textColor, style = style, maxLines = 1, softWrap = false)
++            OutlinedText(label, textColor, style)
 +        }
 +        Box(Modifier.align(Alignment.CenterEnd)) { trailing() }
 +    }
@@ -4754,8 +4940,54 @@ index e940642..2ae0692 100644
          )
          if (badge != null) {
              StatusDot(BadgeTone.Accent, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), size = 8.dp)
+@@ -391,3 +506,45 @@ internal fun platformLabel(): String = runCatching {
+     *///?}
+     if (mcVersion.isBlank()) loaderName else "$loaderName $mcVersion"
+ }.getOrDefault("Fabric")
++
++
++/** Hippo's button outline: a dark edge outside and a faint light line just inside it */
++internal fun androidx.compose.ui.graphics.drawscope.DrawScope.hippoButtonEdge(inner: Color) {
++    val line = 1.dp.toPx()
++    val dark = Color(0xB0000000)
++    drawRect(dark, Offset.Zero, Size(size.width, line))
++    drawRect(dark, Offset(0f, size.height - line), Size(size.width, line))
++    drawRect(dark, Offset.Zero, Size(line, size.height))
++    drawRect(dark, Offset(size.width - line, 0f), Size(line, size.height))
++    drawRect(inner, Offset(line, line), Size(size.width - 2 * line, line))
++    drawRect(inner, Offset(line, size.height - 2 * line), Size(size.width - 2 * line, line))
++    drawRect(inner, Offset(line, line), Size(line, size.height - 2 * line))
++    drawRect(inner, Offset(size.width - 2 * line, line), Size(line, size.height - 2 * line))
++}
++
++private val OUTLINE_OFFSETS = listOf(-1 to -1, 0 to -1, 1 to -1, -1 to 0, 1 to 0, -1 to 1, 0 to 1, 1 to 1)
++
++/** Text with a dark outline all round plus a drop shadow, so it reads on light and dark backgrounds */
++@Composable
++internal fun OutlinedText(text: String, color: Color, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier, outline: Dp = 1.5.dp) {
++    Box(modifier) {
++        val ink = Color(0xE0101010)
++        Text(text, modifier = Modifier.offset(x = outline + 1.dp, y = outline + 1.dp), color = ink, style = style, maxLines = 1, softWrap = false)
++        for ((dx, dy) in OUTLINE_OFFSETS) {
++            Text(text, modifier = Modifier.offset(x = outline * dx, y = outline * dy), color = ink, style = style, maxLines = 1, softWrap = false)
++        }
++        Text(text, color = color, style = style, maxLines = 1, softWrap = false)
++    }
++}
++
++/** An icon with the same dark outline as [OutlinedText] */
++@Composable
++internal fun OutlinedIcon(path: String, tint: Color, modifier: Modifier = Modifier, outline: Dp = 1.dp) {
++    Box(modifier) {
++        val ink = Color(0xE0101010)
++        for ((dx, dy) in OUTLINE_OFFSETS) {
++            org.polyfrost.design.ui.components.Icon(name = path, contentDescription = null, modifier = Modifier.matchParentSize().offset(x = outline * dx, y = outline * dy), tint = ink)
++        }
++        org.polyfrost.design.ui.components.Icon(name = path, contentDescription = null, modifier = Modifier.matchParentSize(), tint = tint)
++    }
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..4a9eb11 100644
+index e30762d..c34651e 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -2,6 +2,12 @@
@@ -4846,7 +5078,7 @@ index e30762d..4a9eb11 100644
                  val safeScale = usableScale(scale)
                  val innerWidth = maxWidth.value / safeScale
                  val innerHeight = maxHeight.value / safeScale
-@@ -390,33 +420,35 @@ private fun MainMenu(
+@@ -390,33 +420,41 @@ private fun MainMenu(
                              .align(Alignment.Center)
                              .requiredSize(BASE_WIDTH.dp, BASE_HEIGHT.dp),
                      ) {
@@ -4892,14 +5124,20 @@ index e30762d..4a9eb11 100644
 -                        onAccounts = { accountsOpen = true },
                      )
 +                    if (!PolyPlusMainMenuConfig.hideMainMenuAltManager) {
-+                        Box(Modifier.align(Alignment.TopStart).padding(horizontal = edgeX(16f), vertical = edgeY(16f)).width(260.dp)) {
-+                            AccountPill(onClick = { accountsOpen = true })
++                        if (accountsOpen) {
++                            // Clicking anywhere else closes the list
++                            Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { accountsOpen = false })
 +                        }
++                        HippoAccountDropdown(
++                            accountsOpen,
++                            { accountsOpen = it },
++                            Modifier.align(Alignment.TopStart).padding(horizontal = edgeX(16f), vertical = edgeY(16f)).width(260.dp),
++                        ) { framed -> AccountPill(framed, onClick = { accountsOpen = !accountsOpen }) }
 +                    }
                      WindowControls(
                          Modifier.align(Alignment.TopEnd).padding(horizontal = edgeX(16f), vertical = edgeY(16f)),
                          actions,
-@@ -430,9 +462,18 @@ private fun MainMenu(
+@@ -430,9 +468,18 @@ private fun MainMenu(
                          )
                      }
                      if (!PolyPlusMainMenuConfig.hideMainMenuFooter) Footer(Modifier.fillMaxSize(), screen, edgeX, edgeY)
@@ -4913,12 +5151,13 @@ index e30762d..4a9eb11 100644
 +                    }
                  }
              }
-             if (accountsOpen) AccountsDialog { accountsOpen = false }
+-            if (accountsOpen) AccountsDialog { accountsOpen = false }
 +            if (themesOpen) ThemesDialog { themesOpen = false }
++            if (org.polyfrost.polyplus.client.HippoCapes.pickerOpen) CapesDialog { org.polyfrost.polyplus.client.HippoCapes.pickerOpen = false }
          }
      }
  }
-@@ -462,36 +503,50 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
+@@ -462,36 +509,50 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
  
  @Composable
  private fun CenterColumn(modifier: Modifier, actions: MenuActions) {
@@ -4945,7 +5184,7 @@ index e30762d..4a9eb11 100644
 -            Text("ONECLIENT", modifier = Modifier.offset(y = 3.dp), color = PolyTheme.current.onMediaShadow.copy(alpha = WORDMARK_SHADOW_ALPHA), style = PolyTheme.current.typography.body.copy(fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), textAlign = TextAlign.Center)
 -            Text("ONECLIENT", color = PolyTheme.current.onMedia, style = PolyTheme.current.typography.body.copy(fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp, fontFamily = Outfit), textAlign = TextAlign.Center)
 +            Icon(ASSETS + "hippo.svg", Color(0xFF3F3F3F), Modifier.size(120.dp, 72.dp).offset(x = 4.dp, y = 4.dp))
-+            Icon(ASSETS + "hippo.svg", Color.White, Modifier.size(120.dp, 72.dp))
++            OutlinedIcon(ASSETS + "hippo.svg", Color.White, Modifier.size(120.dp, 72.dp), outline = 2.dp)
          }
 -        Spacer(Modifier.height(48.dp))
 -        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -4957,7 +5196,7 @@ index e30762d..4a9eb11 100644
 +        Box(contentAlignment = Alignment.Center) {
 +            val title = PolyTheme.current.typography.body.copy(fontSize = 46.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
 +            Text("HIPPO CLIENT", modifier = Modifier.offset(x = 4.dp, y = 4.dp), color = Color(0xFF3F3F3F), style = title, maxLines = 1, softWrap = false)
-+            Text("HIPPO CLIENT", color = Color.White, style = title, maxLines = 1, softWrap = false)
++            OutlinedText("HIPPO CLIENT", Color.White, title, outline = 2.dp)
 +        }
 +        }
 +        Spacer(Modifier.height(36.dp))
@@ -4965,14 +5204,14 @@ index e30762d..4a9eb11 100644
 +            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 +                PillButton("Singleplayer", "", Modifier.weight(1f), actions.singleplayer)
 +                PillButton("Multiplayer", "", Modifier.weight(1f), actions.multiplayer)
-+            }
-+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-+                PillButton("Options", "", Modifier.weight(1f), actions.settings)
-+                PillButton("Mods", "", Modifier.weight(1f), actions.mods)
              }
 -            Row(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
 -                PillButton("Settings", ASSETS + "settings-02.svg", Modifier.weight(1f), actions.settings)
 -                PillButton("Mods", "settings", Modifier.weight(1f), actions.mods)
++            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                PillButton("Options", "", Modifier.weight(1f), actions.settings)
++                PillButton("Mods", "", Modifier.weight(1f), actions.mods)
++            }
 +            actions.realms?.let { realms ->
 +                PillButton("Realms", "", Modifier.fillMaxWidth(), realms)
              }
@@ -4991,7 +5230,7 @@ index e30762d..4a9eb11 100644
  @Composable
  private fun LeftColumn(
      modifier: Modifier,
-@@ -570,25 +625,16 @@ private fun serverStatusText(server: ServerData): String {
+@@ -570,25 +631,16 @@ private fun serverStatusText(server: ServerData): String {
  }
  
  @Composable
@@ -5017,12 +5256,12 @@ index e30762d..4a9eb11 100644
 -        }
 +        // The whole player, head to feet, with their cape showing
 +        HippoFullPlayerPreview(Modifier.fillMaxWidth())
-+        PillButton("Capes", "", Modifier.fillMaxWidth(), onClick = { org.polyfrost.polyplus.client.HippoCapes.pickAndUpload() })
++        PillButton("Capes", "", Modifier.fillMaxWidth(), onClick = { org.polyfrost.polyplus.client.HippoCapes.openPicker() })
 +        // Hippo Client has no world hosting or socials
      }
  }
  
-@@ -613,14 +659,8 @@ private fun ModIntegrationBar(
+@@ -613,14 +665,8 @@ private fun ModIntegrationBar(
  
  @Composable
  private fun WindowControls(modifier: Modifier, actions: MenuActions) {
@@ -5038,17 +5277,23 @@ index e30762d..4a9eb11 100644
          MenuIconButton(ASSETS + "x-close.svg", "Quit game", danger = true, onClick = actions.quit)
      }
  }
-@@ -716,8 +756,7 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
+@@ -716,13 +762,12 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
              verticalAlignment = Alignment.CenterVertically,
              horizontalArrangement = Arrangement.spacedBy(8.dp),
          ) {
 -            Icon(ASSETS + "footer-logo.svg", PolyTheme.current.onMedia, Modifier.size(25.dp))
 -            FooterBrandText(platformLabel(), secondary = PolyTheme.current.onMedia.copy(alpha = FOOTER_MUTED_ALPHA))
-+            Text("Hippo Client " + platformLabel().removePrefix("Fabric").trim(), color = PolyTheme.current.onMedia, style = PolyTheme.current.typography.label)
++            OutlinedText("Hippo Client " + platformLabel().removePrefix("Fabric").trim(), Color.White, PolyTheme.current.typography.label, outline = 1.dp)
          }
          CopyrightText(
              screen,
-@@ -754,21 +793,7 @@ private fun EdgePinnedPill(
+             fontSize = 13.sp,
+-            color = PolyTheme.current.onMedia.copy(alpha = FOOTER_MUTED_ALPHA),
++            color = Color.White,
+             modifier = Modifier
+                 .align(Alignment.BottomEnd)
+                 .padding(end = edgeX(24f), bottom = edgeY(18f)),
+@@ -754,21 +799,7 @@ private fun EdgePinnedPill(
      leading: @Composable () -> Unit,
      trailing: @Composable () -> Unit,
  ) {
@@ -5071,7 +5316,16 @@ index e30762d..4a9eb11 100644
  }
  
  @Composable
-@@ -813,9 +838,11 @@ private fun AccountPill(onClick: () -> Unit) {
+@@ -805,7 +836,7 @@ private fun ServerRow(
+ }
+ 
+ @Composable
+-private fun AccountPill(onClick: () -> Unit) {
++private fun AccountPill(framed: Boolean, onClick: () -> Unit) {
+     AccountSwitch.revision
+     val name = playerName()
+     val localId = runCatching { Minecraft.getInstance().user.profileId }.getOrNull()
+@@ -813,11 +844,14 @@ private fun AccountPill(onClick: () -> Unit) {
      val hover = rememberHoverState()
      val ink = ButtonDefaults.contentColor(ControlStyle.Secondary)
      val chevronTint by animateColorAsState(if (hover.hovered) ink else MenuMutedIcon, menuFade())
@@ -5083,8 +5337,28 @@ index e30762d..4a9eb11 100644
 +        Modifier.fillMaxWidth(),
          hover.interactionSource,
          contentDescription = "Accounts, $name",
++        framed = framed,
          leading = {
-@@ -845,24 +872,37 @@ private fun MenuIconButton(
+             if (localId != null) {
+                 PlayerHead(playerId = localId, size = 28.dp, shape = headShape, contentDescription = null)
+@@ -825,15 +859,10 @@ private fun AccountPill(onClick: () -> Unit) {
+                 RasterImage(ASSETS + "avatar.png", Modifier.size(28.dp).clip(headShape), contentScale = ContentScale.Crop)
+             }
+         },
+-        trailing = { Icon(ASSETS + "chevron-up.svg", chevronTint, Modifier.size(16.dp).rotate(180f)) },
++        trailing = { OutlinedIcon(ASSETS + "chevron-up.svg", chevronTint, Modifier.size(16.dp).rotate(if (framed) 180f else 0f)) },
+     )
+ }
+ 
+-@Composable
+-private fun AccountsDialog(onClose: () -> Unit) {
+-    val actions = rememberAccountActions()
+-    AccountSwitcherContent(actions, onClose)
+-}
+ 
+ @Composable
+ private fun MenuIconButton(
+@@ -845,24 +874,33 @@ private fun MenuIconButton(
      tooltipPlacement: TooltipPlacement = TooltipPlacement.BelowEnd,
      onClick: () -> Unit = {},
  ) {
@@ -5108,7 +5382,7 @@ index e30762d..4a9eb11 100644
 -    ) { tint ->
 -        Icon(icon, if (danger) dangerTint else tint, Modifier.size(18.dp))
 +    val fill by animateColorAsState(if (hovered) Color(0x99787878) else Color(0x66000000), tween(180))
-+    val edge by animateColorAsState(if (hovered) Color(0x80FFFFFF) else Color(0x1AFFFFFF), tween(180))
++    val edge by animateColorAsState(if (hovered) Color(0x80FFFFFF) else Color(0x33FFFFFF), tween(180))
 +    val tint by animateColorAsState(
 +        when {
 +            hovered && danger -> Color(0xFFFF5555)
@@ -5123,22 +5397,18 @@ index e30762d..4a9eb11 100644
 +            .size(44.dp)
 +            .drawBehind {
 +                drawRect(fill)
-+                val line = 1.dp.toPx()
-+                drawRect(edge, androidx.compose.ui.geometry.Offset.Zero, Size(size.width, line))
-+                drawRect(edge, androidx.compose.ui.geometry.Offset(0f, size.height - line), Size(size.width, line))
-+                drawRect(edge, androidx.compose.ui.geometry.Offset.Zero, Size(line, size.height))
-+                drawRect(edge, androidx.compose.ui.geometry.Offset(size.width - line, 0f), Size(line, size.height))
++                hippoButtonEdge(edge)
 +            }
 +            .hoverable(source)
 +            .clickable(interactionSource = source, indication = null, onClick = onClick),
 +        contentAlignment = Alignment.Center,
 +    ) {
 +        Icon(icon, Color(0xCC000000), Modifier.size(18.dp).offset(x = 1.dp, y = 1.dp))
-+        Icon(icon, tint, Modifier.size(18.dp))
++        OutlinedIcon(icon, tint, Modifier.size(18.dp))
      }
  }
  
-@@ -895,3 +935,278 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
+@@ -895,3 +933,346 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
      else runCatching { PolyBitmap.decode(Base64.getDecoder().decode(icon))!!.asComposeImageBitmap() }.getOrNull()
  }
  *///?}
@@ -5283,6 +5553,74 @@ index e30762d..4a9eb11 100644
 +                    )
 +                }
 +            }
++        }
++    }
++}
++
++/** Every cape the player has uploaded: wear one, delete one, or upload another */
++@Composable
++private fun CapesDialog(onClose: () -> Unit) {
++    val capes = org.polyfrost.polyplus.client.HippoCapes
++    EscapeCloses(onClose)
++    Box(
++        Modifier
++            .fillMaxSize()
++            .background(Color(0x99000000))
++            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onClose),
++        contentAlignment = Alignment.Center,
++    ) {
++        Column(
++            Modifier
++                .width(820.dp)
++                .background(Color(0xE00C0C0C))
++                .border(1.dp, Color(0x40FFFFFF))
++                .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}
++                .padding(20.dp),
++            verticalArrangement = Arrangement.spacedBy(14.dp),
++        ) {
++            val label = PolyTheme.current.typography.body
++            Text("Capes", color = Color.White, style = label.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold))
++            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                McButton("+ Upload", { capes.pickAndUpload() }, Modifier.width(150.dp))
++                McButton("Wear no cape", { capes.remove() }, Modifier.width(190.dp))
++                capes.savedStatus?.let { Text(it, color = Color(0xFFB0B0B0), style = label) }
++            }
++            // Six to a row, newest first
++            capes.saved.chunked(6).forEach { row ->
++                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                    row.forEach { item ->
++                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                            Column(
++                                Modifier
++                                    .width(116.dp)
++                                    .border(if (item.wearing) 2.dp else 1.dp, if (item.wearing) Color(0xFF2FB35A) else Color(0x33FFFFFF))
++                                    .clickable { if (!item.wearing) capes.wear(item) }
++                                    .padding(6.dp),
++                                verticalArrangement = Arrangement.spacedBy(6.dp),
++                            ) {
++                                // Cape pictures are 10 wide by 16 tall
++                                Box(Modifier.fillMaxWidth().height(166.dp).background(Color(0xFF1A1A1A)), contentAlignment = Alignment.Center) {
++                                    val still = item.still
++                                    if (still != null) {
++                                        Image(still, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit, filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
++                                    } else {
++                                        Text("...", color = Color(0xFF8A8A8A), style = PolyTheme.current.typography.label)
++                                    }
++                                }
++                                Text(if (item.wearing) "Wearing" else if (item.frames > 1) "Animated" else "Picture", color = if (item.wearing) Color(0xFF7CE38B) else Color.White, style = PolyTheme.current.typography.label, maxLines = 1, softWrap = false)
++                            }
++                            Text(
++                                "Delete",
++                                color = Color(0xFFFF7070),
++                                style = label,
++                                modifier = Modifier.clickable { capes.delete(item) },
++                            )
++                        }
++                    }
++                }
++            }
++            Text("Click a cape to wear it. You can keep up to 20; each can be up to 20 MB.", color = Color(0xFF8A8A8A), style = label)
++            McButton("Done", onClose, Modifier.width(160.dp))
 +        }
 +    }
 +}
