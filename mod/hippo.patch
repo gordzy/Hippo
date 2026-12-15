@@ -1489,10 +1489,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..04774b8 100644
+index 2f844b9..279632e 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,517 @@
+@@ -1,354 +1,526 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -1991,7 +1991,7 @@ index 2f844b9..04774b8 100644
 +            hippoSet(themes, "sidebarOpacity", 55f)
 +            hippoSet(themes, "glowOpacity", 0f)
 +            hippoSet(themes, "enableBackgroundBlur", false)
-+            hippoSet(themes, "accentColor", org.polyfrost.compose.render.PolyColor(0xFF2FB35A.toInt()))
++            hippoSet(themes, "accentColor", org.polyfrost.compose.render.PolyColor(0xFFA99BC4.toInt()))
 +            runCatching { org.polyfrost.oneconfig.internal.ui.themes.ThemeRegistry.activate(org.polyfrost.design.ui.internal.themes.PolyfrostedDark) }
 +            java.nio.file.Files.createDirectories(marker.parent)
 +            java.nio.file.Files.writeString(marker, "")
@@ -1999,6 +1999,15 @@ index 2f844b9..04774b8 100644
 +        runCatching { org.polyfrost.oneconfig.internal.OneConfigConfig.INSTANCE?.save() }
 +        runCatching { org.polyfrost.oneconfig.internal.ThemeConfig.INSTANCE?.save() }
 +        runCatching { org.polyfrost.design.ui.theme.PolyTheme.overrideLogo("assets/polyplus/brand/hippoclient.svg") }
++
++        // Once: Hippo's lavender accent (the launcher's), replacing the green earlier versions set
++        val accentMarker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-accent-lavender-1")
++        if (!java.nio.file.Files.exists(accentMarker)) {
++            hippoSet(themes, "accentColor", org.polyfrost.compose.render.PolyColor(0xFFA99BC4.toInt()))
++            runCatching { org.polyfrost.oneconfig.internal.ThemeConfig.INSTANCE?.save() }
++            java.nio.file.Files.createDirectories(accentMarker.parent)
++            java.nio.file.Files.writeString(accentMarker, "")
++        }
 +
 +        // Once: Hippo's pixel look (square controls and the pixel font), matching the launcher's Pixel style
 +        val pixelMarker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-pixel-style-1")
@@ -2009,7 +2018,7 @@ index 2f844b9..04774b8 100644
 +                    ?: org.polyfrost.design.ui.theme.PolyTheme.builtIn().firstOrNull { it.style == org.polyfrost.design.ui.theme.ThemeStyle.Pixel }
 +                (pixel as? org.polyfrost.design.ui.internal.themes.UITheme)?.let { org.polyfrost.oneconfig.internal.ui.themes.ThemeRegistry.activate(it) }
 +            }.onFailure { LOGGER.warn("Couldn't switch to the pixel style", it) }
-+            hippoSet(org.polyfrost.oneconfig.internal.ThemeConfig::class.java, "accentColor", org.polyfrost.compose.render.PolyColor(0xFF2FB35A.toInt()))
++            hippoSet(org.polyfrost.oneconfig.internal.ThemeConfig::class.java, "accentColor", org.polyfrost.compose.render.PolyColor(0xFFA99BC4.toInt()))
 +            runCatching { org.polyfrost.oneconfig.internal.ThemeConfig.INSTANCE?.save() }
 +            java.nio.file.Files.createDirectories(pixelMarker.parent)
 +            java.nio.file.Files.writeString(pixelMarker, "")
@@ -4345,7 +4354,7 @@ index 273a047..59216c1 100644
      )
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/CapeCropScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/CapeCropScreen.kt
 new file mode 100644
-index 0000000..fe5ae5e
+index 0000000..5bd197d
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/CapeCropScreen.kt
 @@ -0,0 +1,306 @@
@@ -4425,7 +4434,7 @@ index 0000000..fe5ae5e
 +        const val PREVIEW_SIDE = 360
 +        val Panel = Color(0xB0101010)
 +        val Edge = Color(0x33FFFFFF)
-+        val Accent = Color(0xFF2FB35A)
++        val Accent = Color(0xFFA99BC4)
 +        val Body = TextStyle(fontSize = 14.sp, color = Color.White)
 +        val Dim = TextStyle(fontSize = 12.sp, color = Color(0xFFB0B0B0))
 +        val Title = TextStyle(fontSize = 20.sp, color = Color.White)
@@ -4998,7 +5007,7 @@ index e940642..d4dcd75 100644
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..181a292 100644
+index e30762d..b2fb4e8 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -2,6 +2,12 @@
@@ -5602,7 +5611,7 @@ index e30762d..181a292 100644
 +                            Column(
 +                                Modifier
 +                                    .width(116.dp)
-+                                    .border(if (item.wearing) 2.dp else 1.dp, if (item.wearing) Color(0xFF2FB35A) else Color(0x33FFFFFF))
++                                    .border(if (item.wearing) 2.dp else 1.dp, if (item.wearing) Color(0xFFA99BC4) else Color(0x33FFFFFF))
 +                                    .clickable { if (!item.wearing) capes.wear(item) }
 +                                    .padding(6.dp),
 +                                verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -5639,7 +5648,7 @@ index e30762d..181a292 100644
 +    Column(
 +        Modifier
 +            .width(180.dp)
-+            .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF2FB35A) else Color(0x33FFFFFF))
++            .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFFA99BC4) else Color(0x33FFFFFF))
 +            .clickable(onClick = onClick)
 +            .padding(6.dp),
 +        verticalArrangement = Arrangement.spacedBy(6.dp),

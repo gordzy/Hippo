@@ -31,10 +31,10 @@ index 0dc7fcc..1926221 100644
 +[bundles]
 \ No newline at end of file
 diff --git a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
-index 574e57c..9d7fc72 100644
+index 9a535b7..a6b4bb0 100644
 --- a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
 +++ b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
-@@ -1530,7 +1530,7 @@ public fun getPoppinsFontName(): String {
+@@ -1533,7 +1533,7 @@ public fun getPoppinsFontName(): String {
          return if (textItalic) "$base-italic" else base
      }
  
@@ -43,7 +43,7 @@ index 574e57c..9d7fc72 100644
      public var showBackground: Boolean get() = _showBackground.value; set(v) { _showBackground.put(v) }
  
      private var _bgColor: MutableState<Int> = mutableStateOf(0x80000000.toInt())
-@@ -1542,7 +1542,7 @@ public fun getPoppinsFontName(): String {
+@@ -1545,7 +1545,7 @@ public fun getPoppinsFontName(): String {
      private var _bgChromaSpeed: MutableState<Float> = mutableStateOf(1f)
      public var bgChromaSpeed: Float get() = _bgChromaSpeed.value; set(v) { _bgChromaSpeed.put(v) }
  
@@ -52,7 +52,7 @@ index 574e57c..9d7fc72 100644
      public var bgRadius: Float get() = _bgRadius.value; set(v) { _bgRadius.put(v) }
  
      private var _mergeBackground: MutableState<Boolean> = mutableStateOf(true)
-@@ -1604,13 +1604,13 @@ public fun getPoppinsFontName(): String {
+@@ -1607,13 +1607,13 @@ public fun getPoppinsFontName(): String {
      private var _textChromaSpeed: MutableState<Float> = mutableStateOf(1f)
      public var textChromaSpeed: Float get() = _textChromaSpeed.value; set(v) { _textChromaSpeed.value = v }
  
@@ -174,9 +174,18 @@ index f72bf88..af70a59 100644
      @Switch(
          title = "oneconfig.preferences.profile_switch_toast.title",
 diff --git a/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/ThemeConfig.java b/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/ThemeConfig.java
-index 92278bc..3e0a5a4 100644
+index 92278bc..55d34a2 100644
 --- a/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/ThemeConfig.java
 +++ b/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/ThemeConfig.java
+@@ -46,7 +46,7 @@ public class ThemeConfig extends Config {
+     public static String activeTheme = "Polyfrosted Dark";
+ 
+     @Color(title = "Accent Color", description = "The accent color of the OneConfig Interface", icon = "paintbrush", gradient = true)
+-    public static PolyColor accentColor = new PolyColor(0xFF2B4BFF);
++    public static PolyColor accentColor = new PolyColor(0xFFA99BC4);
+ 
+     @Switch(title = "Animations", description = "Turns every animation in OneConfig on or off", icon = "refresh")
+     public static boolean animations = true;
 @@ -65,7 +65,7 @@ public class ThemeConfig extends Config {
          step = 5f,
          description = "oneconfig.preferences.ui_scale.description"
@@ -252,7 +261,7 @@ index 92278bc..3e0a5a4 100644
      @Include
      public static int glassTint = GlassTint.CLEAR;
 diff --git a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/HudIsland.kt b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/HudIsland.kt
-index d47b3ff..ae5a58c 100644
+index d47b3ff..01b1e07 100644
 --- a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/HudIsland.kt
 +++ b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/HudIsland.kt
 @@ -147,16 +147,12 @@ internal class IslandHudInfo(
@@ -295,8 +304,26 @@ index d47b3ff..ae5a58c 100644
      if (icon != null) {
          TextButton(
              text, icon, onClick, modifier.height(ISLAND_CONTROL), style = style, size = ControlSize.Compact, trailing = trailing,
+@@ -257,7 +253,7 @@ private fun IslandTitle(title: String, subtitle: String?, modifier: Modifier = M
+ @Composable
+ internal fun BrandMark(size: Dp, modifier: Modifier = Modifier) {
+     val painter = rememberSvgResourcePainter(brandIconPath()) ?: return
+-    Image(painter, contentDescription = null, colorFilter = ColorFilter.tint(BRAND_BLUE_SOFT), modifier = modifier.size(size))
++    Image(painter, contentDescription = null, colorFilter = ColorFilter.tint(androidx.compose.ui.graphics.Color.White), modifier = modifier.size(size))
+ }
+ 
+ @Composable
+@@ -269,7 +265,7 @@ private fun Wordmark(modifier: Modifier = Modifier) {
+ @Composable
+ private fun IslandBrand() {
+     Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+-        BrandMark(22.dp)
++        // Hippo: the wordmark already carries the white hippo, so no extra icon in front of it
+         Wordmark()
+     }
+ }
 diff --git a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt
-index 2cc2161..45cd1a4 100644
+index b0a08c3..c31eccd 100644
 --- a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt
 +++ b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt
 @@ -95,17 +95,12 @@
@@ -317,7 +344,7 @@ index 2cc2161..45cd1a4 100644
  import org.polyfrost.design.ui.internal.themes.cornerRadiusOrNull
  import org.polyfrost.oneconfig.api.config.v1.Config
  import org.polyfrost.oneconfig.api.config.v1.Tree
-@@ -582,13 +577,18 @@ private fun Modifier.dropSlotOutline(favorite: Boolean, alpha: () -> Float): Mod
+@@ -577,13 +572,18 @@ private fun Modifier.dropSlotOutline(favorite: Boolean, alpha: () -> Float): Mod
  private const val HEADER_CONTENT_TYPE = "header"
  private const val CARD_CONTENT_TYPE = "card"
  
@@ -338,7 +365,7 @@ index 2cc2161..45cd1a4 100644
  
  private val ModCardToggleDot = 6.dp
  private val ModCardToggleRing = 12.dp
-@@ -633,12 +633,7 @@ fun ModCard(
+@@ -628,12 +628,7 @@ fun ModCard(
              }
          }
      }
@@ -351,7 +378,7 @@ index 2cc2161..45cd1a4 100644
      val glowStrength by Motion.animateFloatAsState(if (enabled) 0.5f else 0f)
      val navigation = LocalShell.current.navigation
      val open = { openModCard(mod, navigation) }
-@@ -655,7 +650,7 @@ fun ModCard(
+@@ -650,7 +645,7 @@ fun ModCard(
      }
  
      Card(
@@ -360,7 +387,7 @@ index 2cc2161..45cd1a4 100644
              .then(
                  if (interactive) {
                      // cards never take focus, otherwise they slide in from off screen when scrolled back into view
-@@ -687,7 +682,17 @@ fun ModCard(
+@@ -682,7 +677,17 @@ fun ModCard(
                  if (preview != null) {
                      preview(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp))
                  } else if (icon != null) {
@@ -379,7 +406,7 @@ index 2cc2161..45cd1a4 100644
                  } else {
                      Text(
                          remember(mod.title) { mod.title.asRenderText() },
-@@ -698,52 +703,74 @@ fun ModCard(
+@@ -693,52 +698,74 @@ fun ModCard(
                      )
                  }
              }
@@ -482,3 +509,16 @@ index 2cc2161..45cd1a4 100644
          }
  
          if (LocalTheme.current.shadowEnabled && !insetFooter) {
+diff --git a/modules/notifications/src/main/kotlin/org/polyfrost/oneconfig/api/notifications/v1/NotificationTheme.kt b/modules/notifications/src/main/kotlin/org/polyfrost/oneconfig/api/notifications/v1/NotificationTheme.kt
+index 0598c0c..9840666 100644
+--- a/modules/notifications/src/main/kotlin/org/polyfrost/oneconfig/api/notifications/v1/NotificationTheme.kt
++++ b/modules/notifications/src/main/kotlin/org/polyfrost/oneconfig/api/notifications/v1/NotificationTheme.kt
+@@ -41,7 +41,7 @@
+         private set
+     public var textSecondary: PolyColor by mutableStateOf(PolyColor.hex("#78828F"))
+         private set
+-    public var accent: PolyColor by mutableStateOf(PolyColor.hex("#2B4BFF"))
++    public var accent: PolyColor by mutableStateOf(PolyColor.hex("#A99BC4"))
+         private set
+     public var success: PolyColor by mutableStateOf(PolyColor.hex("#3CAF77"))
+         private set
