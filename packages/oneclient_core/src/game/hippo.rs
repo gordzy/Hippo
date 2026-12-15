@@ -149,6 +149,34 @@ async fn oneconfig_is_new_enough(
         tracing::warn!("Hippo's OneConfig has no version, keeping Polyfrost's");
         return false;
     }
+    // Everything ours needs (PolyCompose and the like) must be present at a version it accepts,
+    // or Fabric would refuse to start: keep Polyfrost's, which came with matching libraries
+    let mut others = Vec::new();
+    for (name, path) in mods.iter().filter(|(name, _)| !upstream.contains(name)) {
+        if let Some(meta) = read_mod(path, name).await {
+            // Libraries bundled inside other mods count too
+            let mut stack = vec![meta];
+            while let Some(mut meta) = stack.pop() {
+                stack.append(&mut meta.nested);
+                others.push(meta);
+            }
+        }
+    }
+    for (dep, predicates) in &ours_meta.depends {
+        if matches!(dep.as_str(), "minecraft" | "fabricloader" | "java" | "fabric-api")
+            || predicates.iter().any(|p| p.is_any())
+        {
+            continue;
+        }
+        let satisfied = others.iter().any(|meta| {
+            (meta.id == *dep || meta.provides.iter().any(|p| p == dep))
+                && predicates.iter().any(|p| p.test(&meta.version))
+        });
+        if !satisfied {
+            tracing::warn!(dependency = dep, "Hippo's OneConfig needs a newer library, keeping Polyfrost's");
+            return false;
+        }
+    }
     for (name, path) in mods.iter().filter(|(name, _)| upstream.contains(name)) {
         let Some(theirs) = read_mod(path, name).await else { continue };
         if theirs.version != Version::Unknown
