@@ -109,6 +109,192 @@ index 3172ac0..c974b77 100644
          padding: Float = 4f,
          scale: Float = 1f,
          textScale: Float = 1f,
+diff --git a/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/OneConfigConfig.java b/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/OneConfigConfig.java
+index f72bf88..af70a59 100644
+--- a/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/OneConfigConfig.java
++++ b/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/OneConfigConfig.java
+@@ -278,7 +278,7 @@ public class OneConfigConfig extends Config {
+     private static float timeBeforeReset = 15f;
+ 
+     @Include
+-    public static boolean hudEditorTourSeen = false;
++    public static boolean hudEditorTourSeen = true; // Hippo Client: no tour
+ 
+     @Include
+     public static boolean percentMigrated = false;
+@@ -348,7 +348,7 @@ public class OneConfigConfig extends Config {
+         subcategory = "oneconfig.preferences.category.sounds",
+         description = "oneconfig.preferences.menu_sounds.description"
+     )
+-    public static boolean enableUIMenuSounds = true;
++    public static boolean enableUIMenuSounds = false; // Hippo Client: Minecraft click only
+ 
+     @Switch(
+         title = "oneconfig.preferences.click_sounds.title",
+@@ -362,28 +362,28 @@ public class OneConfigConfig extends Config {
+         subcategory = "oneconfig.preferences.category.sounds",
+         description = "oneconfig.preferences.slider_sounds.description"
+     )
+-    public static boolean enableUISliderSounds = true;
++    public static boolean enableUISliderSounds = false;
+ 
+     @Switch(
+         title = "oneconfig.preferences.hud_editor_sounds.title",
+         subcategory = "oneconfig.preferences.category.sounds",
+         description = "oneconfig.preferences.hud_editor_sounds.description"
+     )
+-    public static boolean enableHudEditorSounds = true;
++    public static boolean enableHudEditorSounds = false;
+ 
+     @Switch(
+         title = "oneconfig.preferences.ui_ambience.title",
+         subcategory = "oneconfig.preferences.category.sounds",
+         description = "oneconfig.preferences.ui_ambience.description"
+     )
+-    public static boolean enableUIAmbience = true;
++    public static boolean enableUIAmbience = false;
+ 
+     @Switch(
+         title = "oneconfig.preferences.duck_music.title",
+         subcategory = "oneconfig.preferences.category.sounds",
+         description = "oneconfig.preferences.duck_music.description"
+     )
+-    public static boolean enableUIMusicDucking = true;
++    public static boolean enableUIMusicDucking = false;
+ 
+     @Slider(
+         title = "oneconfig.preferences.ui_sound_volume.title",
+@@ -410,7 +410,7 @@ public class OneConfigConfig extends Config {
+         subcategory = "oneconfig.preferences.category.general",
+         description = "oneconfig.preferences.show_first_launch_message.description"
+     )
+-    public static boolean showFirstLaunchMessage = true;
++    public static boolean showFirstLaunchMessage = false; // Hippo Client: no welcome popup
+ 
+     @Switch(
+         title = "oneconfig.preferences.profile_switch_toast.title",
+diff --git a/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/ThemeConfig.java b/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/ThemeConfig.java
+index 92278bc..3e0a5a4 100644
+--- a/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/ThemeConfig.java
++++ b/modules/internal/src/main/java/org/polyfrost/oneconfig/internal/ThemeConfig.java
+@@ -65,7 +65,7 @@ public class ThemeConfig extends Config {
+         step = 5f,
+         description = "oneconfig.preferences.ui_scale.description"
+     )
+-    public static float uiScale = 100f;
++    public static float uiScale = 85f; // Hippo Client defaults
+ 
+     @Switch(
+         title = "oneconfig.preferences.reduce_transparency.title",
+@@ -86,14 +86,14 @@ public class ThemeConfig extends Config {
+         subcategory = "oneconfig.preferences.category.animations",
+         description = "oneconfig.preferences.opening_animation.description"
+     )
+-    public static boolean guiOpenAnimation = true;
++    public static boolean guiOpenAnimation = false;
+ 
+     @Switch(
+         title = "oneconfig.preferences.closing_animation.title",
+         subcategory = "oneconfig.preferences.category.animations",
+         description = "oneconfig.preferences.closing_animation.description"
+     )
+-    public static boolean guiClosingAnimation = true;
++    public static boolean guiClosingAnimation = false;
+ 
+     @Slider(
+         title = "oneconfig.preferences.opening_time.title",
+@@ -110,7 +110,7 @@ public class ThemeConfig extends Config {
+         subcategory = "oneconfig.preferences.category.animations",
+         description = "oneconfig.preferences.show_page_animations.description"
+     )
+-    public static boolean showPageAnimations = true;
++    public static boolean showPageAnimations = false;
+ 
+     @Slider(
+         title = "oneconfig.preferences.page_animation_duration.title",
+@@ -149,7 +149,7 @@ public class ThemeConfig extends Config {
+         step = 1f,
+         description = "oneconfig.preferences.page_opacity.description"
+     )
+-    public static float pageOpacity = 88f;
++    public static float pageOpacity = 62f;
+ 
+     @Slider(
+         title = "oneconfig.preferences.sidebar_opacity.title",
+@@ -159,7 +159,7 @@ public class ThemeConfig extends Config {
+         step = 1f,
+         description = "oneconfig.preferences.sidebar_opacity.description"
+     )
+-    public static float sidebarOpacity = 80f;
++    public static float sidebarOpacity = 55f;
+ 
+     @Slider(
+         title = "oneconfig.preferences.glow_opacity.title",
+@@ -169,17 +169,17 @@ public class ThemeConfig extends Config {
+         step = 1f,
+         description = "oneconfig.preferences.glow_opacity.description"
+     )
+-    public static float glowOpacity = 25f;
++    public static float glowOpacity = 0f;
+ 
+     @Switch(
+         title = "oneconfig.preferences.background_blur.title",
+         subcategory = "oneconfig.preferences.category.advanced",
+         description = "oneconfig.preferences.background_blur.description"
+     )
+-    public static boolean enableBackgroundBlur = true;
++    public static boolean enableBackgroundBlur = false;
+ 
+     @Include
+-    public static int soundTheme = SOUND_THEME_MATCH;
++    public static int soundTheme = SOUND_THEME_MINECRAFT;
+ 
+     @Include
+     public static int glassTint = GlassTint.CLEAR;
+diff --git a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/HudIsland.kt b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/HudIsland.kt
+index d47b3ff..ae5a58c 100644
+--- a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/HudIsland.kt
++++ b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/HudIsland.kt
+@@ -147,16 +147,12 @@ internal class IslandHudInfo(
+ 
+ @Composable
+ internal fun Modifier.islandGlass(shape: Shape): Modifier {
+-    val theme = LocalTheme.current
+-    val fill = if (theme.isMinecraftStyle) theme.pageBackground else theme.pageBackground.copy(alpha = ISLAND_GLASS_ALPHA)
++    // Hippo Client: a flat, square, see-through bar like Lunar's, with a dark edge and a faint light line inside
+     return this
+-        .then(
+-            if (theme.shadowEnabled) Modifier.shadow(16.dp, shape, clip = false, ambientColor = theme.shadowColor, spotColor = theme.shadowColor)
+-            else Modifier
+-        )
+-        .backdropBlur(shape)
+-        .background(fill, shape)
+-        .border(1.dp, theme.borderColor, shape)
++        .background(Color(0xB0101010), androidx.compose.ui.graphics.RectangleShape)
++        .border(1.dp, Color(0xFF000000), androidx.compose.ui.graphics.RectangleShape)
++        .padding(1.dp)
++        .border(1.dp, Color(0x26FFFFFF), androidx.compose.ui.graphics.RectangleShape)
+ }
+ 
+ @Composable
+@@ -168,7 +164,7 @@ internal fun HudIslandSurface(
+     interactionSource: MutableInteractionSource? = null,
+     content: @Composable ColumnScope.() -> Unit,
+ ) {
+-    val shape = PolyTheme.shape(if (expanded) ISLAND_PANEL_RADIUS else ISLAND_PILL_RADIUS)
++    val shape: Shape = androidx.compose.ui.graphics.RectangleShape // Hippo Client: square corners
+     val widen by Motion.animateFloatAsState(if (expanded) 1f else 0f, tween(ISLAND_COLLAPSE_MS, easing = FastOutSlowInEasing), label = "islandWiden")
+     val progress by Motion.animateFloatAsState(
+         if (collapsed) 1f else 0f,
+@@ -226,7 +222,7 @@ private fun IslandButton(
+     style: ControlStyle = ControlStyle.Secondary,
+     trailing: (@Composable () -> Unit)? = null,
+ ) {
+-    val shape = PolyTheme.shape(ISLAND_CONTROL / 2)
++    val shape: Shape = androidx.compose.ui.graphics.RectangleShape // Hippo Client: square buttons
+     if (icon != null) {
+         TextButton(
+             text, icon, onClick, modifier.height(ISLAND_CONTROL), style = style, size = ControlSize.Compact, trailing = trailing,
 diff --git a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt
 index 2cc2161..45cd1a4 100644
 --- a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt
