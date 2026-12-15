@@ -23,16 +23,17 @@ index 077ba56..af94490 100644
                  "polycompose_version" to polycomposeVersion,
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInventoryBackground.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInventoryBackground.java
 new file mode 100644
-index 0000000..2d2d573
+index 0000000..c3a8a3f
 --- /dev/null
 +++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInventoryBackground.java
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,63 @@
 +package org.polyfrost.polyplus.mixin.client;
 +
 +//? if > 1.8.9 {
 +import net.minecraft.client.gui.screens.Screen;
 +import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 +import org.polyfrost.polyplus.client.PolyPlusConfig;
++import org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground;
 +import org.spongepowered.asm.mixin.Mixin;
 +import org.spongepowered.asm.mixin.injection.At;
 +import org.spongepowered.asm.mixin.injection.Inject;
@@ -83,22 +84,30 @@ index 0000000..2d2d573
 +        CallbackInfo ci
 +    ) {
 +        if (!PolyPlusConfig.getDimInventoryBackground() && (Object) this instanceof AbstractContainerScreen<?>) ci.cancel();
-+        else if (org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.skipBlur((Screen) (Object) this)) ci.cancel();
++        else if (HippoVideoBackground.skipBlur((Screen) (Object) this)) ci.cancel();
 +    }
 +}
 +//?} else {
 +/*public class MixinInventoryBackground {}
 +*///?}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinScreen.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinScreen.java
-index aa10e96..4a9534d 100644
+index aa10e96..3119110 100644
 --- a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinScreen.java
 +++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinScreen.java
-@@ -120,6 +120,8 @@ public class MixinScreen {
+@@ -9,6 +9,7 @@ import net.minecraft.client.gui.screens.DisconnectedScreen;
+ import net.minecraft.client.gui.screens.GenericMessageScreen;
+ import net.minecraft.client.gui.screens.ProgressScreen;
+ import net.minecraft.client.gui.screens.Screen;
++import org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground;
+ import org.polyfrost.polyplus.client.gui.MainMenuReplacement;
+ import org.polyfrost.polyplus.client.gui.MenuPanorama;
+ import org.polyfrost.polyplus.client.gui.PauseMenuPanel;
+@@ -120,6 +121,8 @@ public class MixinScreen {
          CallbackInfo ci
      ) {
          Screen self = (Screen) (Object) this;
 +        // Hippo: menus opened from the title screen show the picked background, not the panorama
-+        org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.drawForMenu(graphics, self);
++        HippoVideoBackground.drawForMenu(graphics, self);
          if (!MenuPanorama.panoramaPassNeedsBackdrop(self)) return;
          MenuPanorama.drawBackdrop(graphics, self, true);
      }
