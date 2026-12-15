@@ -49,8 +49,10 @@ pub(crate) async fn prepare(
     cluster_dir: &Path,
     is_fabric: bool,
     mc_version: &str,
-    mod_files: &[String],
+    mods: &[(String, PathBuf)],
 ) -> HashSet<String> {
+    let mod_files: Vec<String> = mods.iter().map(|(name, _)| name.clone()).collect();
+    let mod_files = mod_files.as_slice();
     let folder = dir(cluster_dir);
     polyio::remove_dir_all(&folder).await.ok();
     if !is_fabric || mc_version != MC_VERSION {
@@ -61,7 +63,15 @@ pub(crate) async fn prepare(
     let hippo_oneconfig = shipped(HIPPO_ONECONFIG);
     let e4mc = shipped(E4MC);
     let plan = plan(mod_files, hippo_mod.is_some(), e4mc.is_some());
-    let oneconfig_plan = plan_oneconfig(mod_files, hippo_oneconfig.is_some());
+    let mut oneconfig_plan = plan_oneconfig(mod_files, hippo_oneconfig.is_some());
+    // Only stand in for Polyfrost's OneConfig when ours is at least as new: other mods ask for a
+    // minimum version (VanillaHUD needs 1.11.3), and an older one would stop the game starting
+    if !oneconfig_plan.is_empty()
+        && let Some(ours) = &hippo_oneconfig
+        && !oneconfig_is_new_enough(ours, mods, &oneconfig_plan).await
+    {
+        oneconfig_plan.clear();
+    }
 
     let mut replaced = HashSet::new();
     if plan.install_hippo_mod
@@ -122,6 +132,37 @@ fn plan_oneconfig(mod_files: &[String], have_hippo_oneconfig: bool) -> HashSet<S
         return HashSet::new();
     }
     mod_files.iter().filter(|name| is_upstream_oneconfig(name)).cloned().collect()
+}
+
+async fn oneconfig_is_new_enough(
+    ours: &Path,
+    mods: &[(String, PathBuf)],
+    upstream: &HashSet<String>,
+) -> bool {
+    use crate::bisect::meta::read_mod;
+    use crate::bisect::version::Version;
+    let Some(ours_meta) = read_mod(ours, HIPPO_ONECONFIG).await else {
+        tracing::warn!("couldn't read Hippo's OneConfig, keeping Polyfrost's");
+        return false;
+    };
+    if ours_meta.version == Version::Unknown {
+        tracing::warn!("Hippo's OneConfig has no version, keeping Polyfrost's");
+        return false;
+    }
+    for (name, path) in mods.iter().filter(|(name, _)| upstream.contains(name)) {
+        let Some(theirs) = read_mod(path, name).await else { continue };
+        if theirs.version != Version::Unknown
+            && ours_meta.version.compare(&theirs.version) == std::cmp::Ordering::Less
+        {
+            tracing::warn!(
+                ours = ?ours_meta.version,
+                theirs = ?theirs.version,
+                "Hippo's OneConfig is older than Polyfrost's, keeping Polyfrost's"
+            );
+            return false;
+        }
+    }
+    true
 }
 
 async fn copy_in(source: &Path, folder: &Path, name: &str) -> LauncherResult<()> {

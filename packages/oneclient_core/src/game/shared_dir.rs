@@ -245,7 +245,18 @@ pub async fn materialize_content(
 
     let is_fabric = cluster.mc_loader == oneclient_common::GameLoader::Fabric;
     if mods_in_cluster {
-        let mod_files: Vec<String> = mods.iter().map(|mod_| mod_.file_name.clone()).collect();
+        if is_fabric {
+            // A mod made for another Minecraft version would stop Fabric starting the game
+            let mut fitting = Vec::with_capacity(mods.len());
+            for mod_ in mods {
+                if crate::game::mod_fit::fits(&mod_.src, &mod_.file_name, &cluster.mc_version).await {
+                    fitting.push(mod_);
+                }
+            }
+            mods = fitting;
+        }
+        let mod_files: Vec<(String, std::path::PathBuf)> =
+            mods.iter().map(|mod_| (mod_.file_name.clone(), mod_.src.clone())).collect();
         let replaced =
             crate::game::hippo::prepare(&cluster_dir, is_fabric, &cluster.mc_version, &mod_files).await;
         mods.retain(|mod_| !replaced.contains(&mod_.file_name));

@@ -6,6 +6,7 @@ mod game_options;
 pub mod gpu;
 mod heal;
 mod hippo;
+mod mod_fit;
 mod launch;
 mod log_replay;
 pub(crate) mod natives;
