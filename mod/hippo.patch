@@ -121,6 +121,28 @@ index f3aebce..fac2d85 100644
      @Override
      public void polyplus$rebuildFeaturedServers() {
          var self = (MultiplayerServerListWidget) (Object) this;
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/NativeImagePixelsAccessor.java b/src/main/java/org/polyfrost/polyplus/mixin/client/NativeImagePixelsAccessor.java
+new file mode 100644
+index 0000000..7871d9f
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/NativeImagePixelsAccessor.java
+@@ -0,0 +1,16 @@
++package org.polyfrost.polyplus.mixin.client;
++
++//? if > 1.8.9 {
++import com.mojang.blaze3d.platform.NativeImage;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.gen.Accessor;
++
++/** Hippo Client: where a NativeImage keeps its pixels, so a whole video frame can be copied in at once */
++@Mixin(NativeImage.class)
++public interface NativeImagePixelsAccessor {
++    @Accessor("pixels")
++    long hippo$getPixels();
++}
++//?} else {
++/*public interface NativeImagePixelsAccessor {}
++*///?}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/cosmetics/MixinCapeLayer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/cosmetics/MixinCapeLayer.java
 index 824bd50..bccc38c 100644
 --- a/src/main/java/org/polyfrost/polyplus/mixin/client/cosmetics/MixinCapeLayer.java
@@ -2862,74 +2884,12 @@ index 0000000..93dbc20
 +        return (0xFF shl 24) or ((r / n).toInt() shl 16) or ((g / n).toInt() shl 8) or (b / n).toInt()
 +    }
 +}
-diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/BackgroundPlayer.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/BackgroundPlayer.kt
-new file mode 100644
-index 0000000..91832cf
---- /dev/null
-+++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/BackgroundPlayer.kt
-@@ -0,0 +1,56 @@
-+package org.polyfrost.polyplus.client.backgrounds
-+
-+import androidx.compose.runtime.getValue
-+import androidx.compose.runtime.mutableStateOf
-+import androidx.compose.runtime.setValue
-+import androidx.compose.runtime.snapshots.Snapshot
-+import androidx.compose.ui.graphics.ImageBitmap
-+import org.polyfrost.compose.backend.asComposeImageBitmap
-+import org.polyfrost.compose.render.PolyBitmap
-+import java.io.File
-+import java.io.RandomAccessFile
-+
-+/**
-+ * Plays a background file on its own thread: works out which frame is due, unpacks just that one
-+ * and hands it to the screen. Only the frame showing and the one being unpacked are in memory.
-+ */
-+class BackgroundPlayer(private val file: File) : AutoCloseable {
-+    var frame by mutableStateOf<ImageBitmap?>(null)
-+        private set
-+    var pixelArt = false
-+        private set
-+
-+    @Volatile private var running = true
-+
-+    private val thread = Thread({ run() }, "Hippo Client background player").apply {
-+        isDaemon = true
-+        start()
-+    }
-+
-+    private fun run() {
-+        val header = runCatching { HippoFramePack.open(file) }.getOrNull() ?: return
-+        pixelArt = header.pixelArt
-+        val count = header.offsets.size
-+        val started = System.nanoTime()
-+        var shown = -1
-+        RandomAccessFile(file, "r").use { raf ->
-+            while (running) {
-+                val elapsedMs = (System.nanoTime() - started) / 1_000_000L
-+                val wanted = ((elapsedMs / header.frameMs) % count).toInt()
-+                if (wanted != shown) {
-+                    val image = runCatching { HippoFramePack.readFrame(raf, header.offsets[wanted]) }.getOrNull()
-+                    val bitmap = image?.let { runCatching { PolyBitmap.fromAwt(it).asComposeImageBitmap() }.getOrNull() }
-+                    if (bitmap != null) Snapshot.withMutableSnapshot { frame = bitmap }
-+                    shown = wanted
-+                }
-+                if (count == 1) break
-+                val untilNext = header.frameMs - ((System.nanoTime() - started) / 1_000_000L) % header.frameMs
-+                Thread.sleep(untilNext.coerceIn(1L, header.frameMs))
-+            }
-+        }
-+    }
-+
-+    override fun close() {
-+        running = false
-+    }
-+}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..f7e058b
+index 0000000..d6c5ed0
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,233 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -3067,7 +3027,7 @@ index 0000000..f7e058b
 +            id.startsWith("builtin:") -> {
 +                val name = id.removePrefix("builtin:")
 +                val builtin = BUILTINS.firstOrNull { it.id == name } ?: return null
-+                val file = File(cacheDir, "$name-v2.hbg")
++                val file = File(cacheDir, "$name-v4.hbg")
 +                if (file.isFile) return file
 +                prepare(builtin, file)
 +                return null
@@ -3076,24 +3036,34 @@ index 0000000..f7e058b
 +        }
 +    }
 +
-+    /** Built-ins ship ready to play inside the mod; they're copied out once so they can be read a frame at a time */
++    /** Built-ins ship as videos inside the mod; they're turned into full-quality frames once, in the background */
 +    private fun prepare(builtin: Builtin, file: File) {
 +        if (!preparing.add(builtin.id)) return
 +        Thread({
 +            try {
 +                cacheDir.mkdirs()
-+                val part = File(file.path + ".part")
-+                javaClass.classLoader.getResourceAsStream("assets/polyplus/hippo/backgrounds/${builtin.id}.hbg")?.use { input ->
-+                    Files.copy(input, part.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
++                // Built-ins ship as full-quality videos; each is turned into frames once, the first time it's picked
++                cacheDir.listFiles { f -> f.name.startsWith("${builtin.id}-") && f != file }?.forEach { it.delete() }
++                val video = File(cacheDir, "${builtin.id}.mp4")
++                javaClass.classLoader.getResourceAsStream("assets/polyplus/hippo/backgrounds/${builtin.id}.mp4")?.use { input ->
++                    Files.copy(input, video.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
 +                } ?: error("missing built-in ${builtin.id}")
-+                if (!part.renameTo(file)) error("couldn't save ${builtin.id}")
++                try {
++                    HippoFramePack.convert(video, file, false)
++                } finally {
++                    video.delete()
++                }
 +                Snapshot.withMutableSnapshot { ready++ }
 +            } catch (e: Throwable) {
 +                LOGGER.warn("Couldn't prepare the {} background", builtin.id, e)
 +            } finally {
 +                preparing.remove(builtin.id)
 +            }
-+        }, "Hippo Client background").apply { isDaemon = true }.start()
++        }, "Hippo Client background").apply {
++            isDaemon = true
++            // Preparing is a one-off job; it must never slow the game or the menu down
++            priority = Thread.MIN_PRIORITY
++        }.start()
 +    }
 +
 +    /** Goes up when a background becomes ready, so the screen picks it up */
@@ -3155,10 +3125,10 @@ index 0000000..f7e058b
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt
 new file mode 100644
-index 0000000..c0e7939
+index 0000000..7825942
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,244 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import org.jcodec.api.FrameGrab
@@ -3184,8 +3154,8 @@ index 0000000..c0e7939
 + * then each frame as a length and its JPEG bytes.
 + */
 +object HippoFramePack {
-+    private const val MAX_W = 1280
-+    private const val MAX_H = 720
++    private const val MAX_W = 2560
++    private const val MAX_H = 1440
 +    private const val MIN_FRAME_MS = 33L
 +    private const val MAX_SECONDS = 60L
 +
@@ -3212,6 +3182,13 @@ index 0000000..c0e7939
 +            }
 +            return Header(pixelArt, w, h, frameMs, offsets)
 +        }
++    }
++
++    /** One frame's JPEG bytes */
++    fun readBytes(raf: RandomAccessFile, offset: Long): ByteArray {
++        raf.seek(offset)
++        val size = raf.readInt()
++        return ByteArray(size).also { raf.readFully(it) }
 +    }
 +
 +    fun readFrame(raf: RandomAccessFile, offset: Long): BufferedImage? {
@@ -3366,7 +3343,7 @@ index 0000000..c0e7939
 +
 +    private fun gcd(a: Long, b: Long): Long = if (b == 0L) a else gcd(b, a % b)
 +
-+    /** Fits a frame within 1280x720; pixel art that already fits keeps its own pixels */
++    /** Fits a frame within 2560x1440 (full quality on 1080p and 1440p screens); pixel art that already fits keeps its own pixels */
 +    private fun fit(image: BufferedImage, pixelArt: Boolean): BufferedImage {
 +        val scale = minOf(1.0, MAX_W.toDouble() / image.width, MAX_H.toDouble() / image.height)
 +        val w = maxOf(1, (image.width * scale).toInt())
@@ -3386,7 +3363,7 @@ index 0000000..c0e7939
 +        val writer = ImageIO.getImageWritersByFormatName("jpg").next()
 +        val param = writer.defaultWriteParam.apply {
 +            compressionMode = ImageWriteParam.MODE_EXPLICIT
-+            compressionQuality = 0.88f
++            compressionQuality = 0.93f
 +        }
 +        ImageIO.createImageOutputStream(bytes).use { stream ->
 +            writer.output = stream
@@ -3585,6 +3562,180 @@ index 0000000..6cc9b74
 +                loading = false
 +            }
 +        }, "Hippo Client $what").apply { isDaemon = true }.start()
++    }
++}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt
+new file mode 100644
+index 0000000..2a899aa
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt
+@@ -0,0 +1,168 @@
++package org.polyfrost.polyplus.client.backgrounds
++
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.runtime.snapshots.Snapshot
++import com.mojang.blaze3d.platform.NativeImage
++import net.minecraft.client.Minecraft
++import net.minecraft.client.renderer.texture.DynamicTexture
++import net.minecraft.resources.Identifier
++import org.apache.logging.log4j.LogManager
++import org.lwjgl.stb.STBImage
++import org.lwjgl.system.MemoryStack
++import org.lwjgl.system.MemoryUtil
++import org.polyfrost.polyplus.PolyPlusConstants
++import org.polyfrost.polyplus.client.lobby.StartupGraphics
++import org.polyfrost.polyplus.mixin.client.NativeImagePixelsAccessor
++import java.io.File
++import java.io.RandomAccessFile
++import java.nio.ByteBuffer
++import java.util.concurrent.atomic.AtomicReference
++//? if >= 26.4 {
++/*import net.minecraft.client.gui.GuiPipeline
++*///?} elif >= 1.21.8 {
++import net.minecraft.client.renderer.RenderPipelines
++//?}
++
++/**
++ * The title-screen background at full quality: frames are unpacked one ahead on their own thread
++ * with stb (native code, fast), copied straight into a game texture and drawn by Minecraft under the
++ * menu. Only one frame is ever held in memory, so a long 1080p video costs about 16 MB.
++ */
++object HippoVideoBackground {
++    private val LOGGER = LogManager.getLogger("Hippo Client/Backgrounds")
++    private val ID: Identifier = Identifier.fromNamespaceAndPath(PolyPlusConstants.ID, "hippo/background")
++
++    /** True once the current background has a frame on screen; the menu then stops drawing its own backdrop */
++    var showing by mutableStateOf(false)
++        private set
++
++    private class Frame(val index: Int, val pixels: ByteBuffer, val width: Int, val height: Int)
++
++    private class Decoder(val file: File) : Runnable {
++        @Volatile var running = true
++        val ready = AtomicReference<Frame?>(null)
++        @Volatile var count = 1
++        @Volatile var frameMs = 100L
++        private val started = System.nanoTime()
++
++        /** The frame that should be on screen now */
++        fun due(): Int = (((System.nanoTime() - started) / 1_000_000L / frameMs) % count).toInt()
++
++        /** How many frames ahead of the due one a frame is (0 = due now; large = it's late) */
++        fun ahead(index: Int): Int = ((index - due()) % count + count) % count
++
++        override fun run() {
++            val header = runCatching { HippoFramePack.open(file) }.onFailure { LOGGER.warn("Couldn't open background {}", file, it) }.getOrNull() ?: return
++            frameMs = header.frameMs
++            count = header.offsets.size
++            var decoded = -1
++            RandomAccessFile(file, "r").use { raf ->
++                while (running) {
++                    val held = ready.get()
++                    // Waiting frame still due now or next: nothing to do yet
++                    val busy = held != null && ahead(held.index) <= 1
++                    if (!busy) {
++                        val current = due()
++                        val target = if (decoded == current) (current + 1) % count else current
++                        if (target != decoded || held == null && count == 1 && decoded < 0) {
++                            val frame = decode(raf, header.offsets[target], target)
++                            if (frame != null) {
++                                ready.getAndSet(frame)?.let { STBImage.stbi_image_free(it.pixels) }
++                                decoded = target
++                            }
++                        }
++                    }
++                    if (count == 1 && decoded >= 0) break
++                    Thread.sleep(2)
++                }
++            }
++            if (!running) ready.getAndSet(null)?.let { STBImage.stbi_image_free(it.pixels) }
++        }
++
++        private fun decode(raf: RandomAccessFile, offset: Long, index: Int): Frame? {
++            val bytes = HippoFramePack.readBytes(raf, offset)
++            val input = MemoryUtil.memAlloc(bytes.size)
++            try {
++                input.put(bytes).flip()
++                MemoryStack.stackPush().use { stack ->
++                    val w = stack.mallocInt(1)
++                    val h = stack.mallocInt(1)
++                    val c = stack.mallocInt(1)
++                    val pixels = STBImage.stbi_load_from_memory(input, w, h, c, 4) ?: return null
++                    return Frame(index, pixels, w[0], h[0])
++                }
++            } finally {
++                MemoryUtil.memFree(input)
++            }
++        }
++    }
++
++    private var file: File? = null
++    private var decoder: Decoder? = null
++    private var image: NativeImage? = null
++    private var texture: DynamicTexture? = null
++
++    /** Which prepared background to play, or null for none. Called from the menu. */
++    fun use(next: File?) {
++        if (next == file) return
++        decoder?.let { old ->
++            old.running = false
++            old.ready.getAndSet(null)?.let { STBImage.stbi_image_free(it.pixels) }
++        }
++        decoder = null
++        file = next
++        Snapshot.withMutableSnapshot { showing = false }
++        if (next != null) {
++            decoder = Decoder(next).also { Thread(it, "Hippo Client background").apply { isDaemon = true }.start() }
++        }
++    }
++
++    /** Draws the background to fill the screen (cropped, never stretched). Call on the render thread, under the menu. */
++    fun draw(g: StartupGraphics, guiWidth: Int, guiHeight: Int) {
++        val d = decoder ?: return
++        val waiting = d.ready.get()
++        // Show it once it's due (or if it's late); a frame for next time waits
++        if (waiting != null && d.ahead(waiting.index) != 1 && d.ready.compareAndSet(waiting, null)) waiting.let { frame ->
++            try {
++                upload(frame)
++                if (!showing) Snapshot.withMutableSnapshot { showing = true }
++            } catch (e: Throwable) {
++                LOGGER.warn("Couldn't show a background frame", e)
++            } finally {
++                STBImage.stbi_image_free(frame.pixels)
++            }
++        }
++        val img = image ?: return
++        if (!showing) return
++        val tw = img.width
++        val th = img.height
++        val scale = maxOf(guiWidth.toFloat() / tw, guiHeight.toFloat() / th)
++        val x = (guiWidth - tw * scale) / 2f
++        val y = (guiHeight - th * scale) / 2f
++        //? if >= 1.21.8 {
++        g.pose().pushMatrix()
++        g.pose().translate(x, y)
++        g.pose().scale(scale, scale)
++        //~ if >= 26.4 'RenderPipelines.GUI_TEXTURED' -> 'GuiPipeline.TEXTURED'
++        g.blit(RenderPipelines.GUI_TEXTURED, ID, 0, 0, 0f, 0f, tw, th, tw, th, tw, th, -1)
++        g.pose().popMatrix()
++        //?}
++    }
++
++    private fun upload(frame: Frame) {
++        var img = image
++        if (img == null || img.width != frame.width || img.height != frame.height) {
++            texture?.let { Minecraft.getInstance().textureManager.release(ID) }
++            img = NativeImage(frame.width, frame.height, false)
++            val dynamic = DynamicTexture({ ID.toString() }, img)
++            Minecraft.getInstance().textureManager.register(ID, dynamic)
++            image = img
++            texture = dynamic
++        }
++        val bytes = frame.width.toLong() * frame.height * 4
++        MemoryUtil.memCopy(MemoryUtil.memAddress(frame.pixels), (img as NativeImagePixelsAccessor).`hippo$getPixels`(), bytes)
++        texture?.upload()
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt
@@ -4408,7 +4559,7 @@ index 7aed22e..b80f8ea 100644
      @JvmStatic
      fun switchToPolyPlusMenu() = switchTo(MainMenuChoice.POLYPLUS)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
-index e940642..ea6777f 100644
+index e940642..2ae0692 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MenuWidgets.kt
 @@ -16,6 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
@@ -4425,7 +4576,16 @@ index e940642..ea6777f 100644
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.collectAsState
  import androidx.compose.runtime.getValue
-@@ -117,7 +124,7 @@ internal val PanelShape: Shape
+@@ -31,6 +38,8 @@ import androidx.compose.ui.graphics.Shape
+ import androidx.compose.ui.input.pointer.PointerIcon
+ import androidx.compose.ui.input.pointer.pointerHoverIcon
+ import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.layout.boundsInWindow
++import androidx.compose.ui.layout.onGloballyPositioned
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.text.SpanStyle
+ import androidx.compose.ui.text.TextStyle
+@@ -117,7 +126,7 @@ internal val PanelShape: Shape
      @Composable
      get() = PolyTheme.shape(9.dp)
  
@@ -4434,7 +4594,7 @@ index e940642..ea6777f 100644
      runCatching {
          val bytes = MainMenuRasterAssets::class.java
              .getResourceAsStream("/${ASSETS}font/Outfit-Bold.ttf")!!.use { it.readBytes() }
-@@ -125,6 +132,10 @@ internal val Outfit: FontFamily by lazy {
+@@ -125,6 +134,10 @@ internal val Outfit: FontFamily by lazy {
      }.getOrDefault(FontFamily.Default)
  }
  
@@ -4445,7 +4605,7 @@ index e940642..ea6777f 100644
  internal const val REFERENCE_GUI_SCALE = 2f
  
  internal const val GUI_DENSITY_TRIM = 0.88f
-@@ -161,7 +172,27 @@ internal fun MenuPlayerPreview(modifier: Modifier) {
+@@ -161,7 +174,51 @@ internal fun MenuPlayerPreview(modifier: Modifier) {
              verticalAnchor = 1.0f,
              initialYaw = MENU_PREVIEW_YAW,
              live = true,
@@ -4459,7 +4619,32 @@ index e940642..ea6777f 100644
 +/** The title screen's player: tall enough for the whole body and the cape */
 +@Composable
 +internal fun HippoFullPlayerPreview(modifier: Modifier) {
-+    Box(modifier = modifier.height(400.dp)) {
++    // Like Essential: the player stands still in a slight three-quarter view, its head follows the
++    // mouse, and dragging turns it
++    var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
++    androidx.compose.runtime.DisposableEffect(Unit) {
++        org.polyfrost.polyplus.client.gui.preview.PreviewHeadLook.enabled = true
++        onDispose { org.polyfrost.polyplus.client.gui.preview.PreviewHeadLook.enabled = false }
++    }
++    androidx.compose.runtime.LaunchedEffect(Unit) {
++        while (true) {
++            androidx.compose.runtime.withFrameNanos { }
++            val mc = net.minecraft.client.Minecraft.getInstance()
++            val b = bounds
++            if (b.width <= 0f) continue
++            // Window pixels; the head sits near the top of the box
++            val mx = mc.mouseHandler.xpos().toFloat()
++            val my = mc.mouseHandler.ypos().toFloat()
++            val unit = b.height / 10f
++            val headX = b.center.x
++            val headY = b.top + b.height * 0.22f
++            val yaw = Math.toDegrees(kotlin.math.atan(((headX - mx) / unit).toDouble())).toFloat()
++            val pitch = Math.toDegrees(kotlin.math.atan(((headY - my) / unit).toDouble())).toFloat()
++            org.polyfrost.polyplus.client.gui.preview.PreviewHeadLook.yaw = (yaw * 0.7f).coerceIn(-50f, 50f)
++            org.polyfrost.polyplus.client.gui.preview.PreviewHeadLook.pitch = (-pitch * 0.5f).coerceIn(-35f, 35f)
++        }
++    }
++    Box(modifier = modifier.height(400.dp).onGloballyPositioned { bounds = it.boundsInWindow() }) {
 +        PlayerPreview(
 +            Modifier.fillMaxWidth().height(400.dp),
 +            source = PlayerPreviewSource.LocalLive,
@@ -4467,14 +4652,13 @@ index e940642..ea6777f 100644
 +            // above the head and below the feet
 +            modelScale = 0.42f,
 +            verticalAnchor = 0.5f,
-+            // A three-quarter view from the front, slowly turning to show the cape; drag to turn it
 +            initialYaw = MENU_PREVIEW_YAW - 180f,
 +            live = true,
-+            autoSpin = true,
++            autoSpin = false,
          )
      }
  }
-@@ -248,11 +279,12 @@ internal fun themeToggle(): ThemeToggle? {
+@@ -248,11 +305,12 @@ internal fun themeToggle(): ThemeToggle? {
  @Composable
  internal fun FooterBrandText(platform: String, fontSize: TextUnit = 13.sp, primary: Color = PolyTheme.current.onMedia, secondary: Color = SocialTextSecondary) {
      val bodyFont = PolyTheme.current.fontFamily
@@ -4489,7 +4673,7 @@ index e940642..ea6777f 100644
              }
              withStyle(SpanStyle(color = secondary, fontFamily = bodyFont)) {
                  append("   ")
-@@ -331,19 +363,72 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
+@@ -331,19 +389,72 @@ internal val MenuButtonLabel = TextStyle(fontSize = 16.sp, fontWeight = FontWeig
  @Composable
  internal fun Modifier.menuButtonFrost(): Modifier = sceneFrost(ButtonDefaults.shape)
  
@@ -4571,7 +4755,7 @@ index e940642..ea6777f 100644
          if (badge != null) {
              StatusDot(BadgeTone.Accent, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), size = 8.dp)
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..2cc2120 100644
+index e30762d..4a9eb11 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -2,6 +2,12 @@
@@ -4587,7 +4771,7 @@ index e30762d..2cc2120 100644
  import org.polyfrost.design.ui.a11y.Motion
  import androidx.compose.animation.AnimatedVisibility
  import androidx.compose.animation.animateColorAsState
-@@ -10,6 +16,16 @@ import androidx.compose.animation.fadeIn
+@@ -10,6 +16,15 @@ import androidx.compose.animation.fadeIn
  import androidx.compose.animation.fadeOut
  import androidx.compose.animation.shrinkVertically
  import androidx.compose.foundation.Image
@@ -4599,12 +4783,29 @@ index e30762d..2cc2120 100644
 +import androidx.compose.foundation.layout.wrapContentSize
 +import androidx.compose.ui.draw.drawBehind
 +import androidx.compose.ui.graphics.Brush
-+import org.polyfrost.polyplus.client.backgrounds.BackgroundPlayer
 +import org.polyfrost.polyplus.client.backgrounds.HippoBackgrounds
  import androidx.compose.foundation.interaction.MutableInteractionSource
  import androidx.compose.foundation.interaction.collectIsHoveredAsState
  import androidx.compose.foundation.layout.Arrangement
-@@ -210,7 +226,7 @@ class PolyPlusMainMenuScreen :
+@@ -169,6 +184,8 @@ class PolyPlusMainMenuScreen :
+             }
+             if (!vanilla) MenuBackgroundPass.renderInline(ctx)
+         }
++        // Hippo: the picked background, drawn by the game at full quality under the menu
++        org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.draw(ctx, width, height)
+         super.render(ctx, mouseX, mouseY, tickDelta)
+         firstFrameDrawn = true
+     }
+@@ -179,6 +196,8 @@ class PolyPlusMainMenuScreen :
+     override fun extractRenderState(ctx: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, tickDelta: Float) {
+         syncGuiScaleState()
+         MenuPanorama.drawMenuPanorama(ctx, width, height)
++        // Hippo: the picked background, drawn by the game at full quality under the menu
++        org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.draw(ctx, width, height)
+         super.extractRenderState(ctx, mouseX, mouseY, tickDelta)
+     }
+ 
+@@ -210,7 +229,7 @@ class PolyPlusMainMenuScreen :
              }
              val assetLoad = async(Dispatchers.IO) {
                  MainMenuRasterAssets.preload()
@@ -4613,7 +4814,7 @@ index e30762d..2cc2120 100644
              }
              quickplay = (serverLoad.await() + worldLoad.await()).sortedByDescending { it.lastPlayed }.take(QUICKPLAY_MAX)
              assetLoad.await()
-@@ -360,6 +376,9 @@ private class MenuActions(
+@@ -360,6 +379,9 @@ private class MenuActions(
      val connect: (ServerData) -> Unit,
  )
  
@@ -4623,10 +4824,13 @@ index e30762d..2cc2120 100644
  internal fun mcGuiScale(): Int = Minecraft.getInstance().window.guiScale.toInt()
  
  @Composable
-@@ -375,10 +394,17 @@ private fun MainMenu(
+@@ -374,11 +396,19 @@ private fun MainMenu(
+     val glass = remember { MenuGlass() }
      var rootSize by remember { mutableStateOf(Size.Zero) }
      Box(modifier = Modifier.fillMaxSize().onSizeChanged { rootSize = Size(it.width.toFloat(), it.height.toFloat()) }.trackScreenFocus().wrapTabFocus()) {
-         if (!MenuPanorama.panoramaBackdrop()) MenuBackdrop(Modifier.fillMaxSize(), glass)
+-        if (!MenuPanorama.panoramaBackdrop()) MenuBackdrop(Modifier.fillMaxSize(), glass)
++        val hippoVideo = org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.showing && HippoBackgrounds.selected != HippoBackgrounds.PANORAMA
++        if (!MenuPanorama.panoramaBackdrop() && !hippoVideo) MenuBackdrop(Modifier.fillMaxSize(), glass)
 +        // Hippo: the picked background (animated or still) over the panorama, unless the panorama is picked
 +        LaunchedEffect(Unit) { HippoBackgrounds.load() }
 +        if (HippoBackgrounds.selected != HippoBackgrounds.PANORAMA) HippoBackgroundView(Modifier.fillMaxSize())
@@ -4642,7 +4846,7 @@ index e30762d..2cc2120 100644
                  val safeScale = usableScale(scale)
                  val innerWidth = maxWidth.value / safeScale
                  val innerHeight = maxHeight.value / safeScale
-@@ -390,33 +416,35 @@ private fun MainMenu(
+@@ -390,33 +420,35 @@ private fun MainMenu(
                              .align(Alignment.Center)
                              .requiredSize(BASE_WIDTH.dp, BASE_HEIGHT.dp),
                      ) {
@@ -4695,7 +4899,7 @@ index e30762d..2cc2120 100644
                      WindowControls(
                          Modifier.align(Alignment.TopEnd).padding(horizontal = edgeX(16f), vertical = edgeY(16f)),
                          actions,
-@@ -430,9 +458,18 @@ private fun MainMenu(
+@@ -430,9 +462,18 @@ private fun MainMenu(
                          )
                      }
                      if (!PolyPlusMainMenuConfig.hideMainMenuFooter) Footer(Modifier.fillMaxSize(), screen, edgeX, edgeY)
@@ -4714,7 +4918,7 @@ index e30762d..2cc2120 100644
          }
      }
  }
-@@ -462,36 +499,50 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
+@@ -462,36 +503,50 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
  
  @Composable
  private fun CenterColumn(modifier: Modifier, actions: MenuActions) {
@@ -4787,7 +4991,7 @@ index e30762d..2cc2120 100644
  @Composable
  private fun LeftColumn(
      modifier: Modifier,
-@@ -570,25 +621,16 @@ private fun serverStatusText(server: ServerData): String {
+@@ -570,25 +625,16 @@ private fun serverStatusText(server: ServerData): String {
  }
  
  @Composable
@@ -4818,7 +5022,7 @@ index e30762d..2cc2120 100644
      }
  }
  
-@@ -613,14 +655,8 @@ private fun ModIntegrationBar(
+@@ -613,14 +659,8 @@ private fun ModIntegrationBar(
  
  @Composable
  private fun WindowControls(modifier: Modifier, actions: MenuActions) {
@@ -4834,7 +5038,7 @@ index e30762d..2cc2120 100644
          MenuIconButton(ASSETS + "x-close.svg", "Quit game", danger = true, onClick = actions.quit)
      }
  }
-@@ -716,8 +752,7 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
+@@ -716,8 +756,7 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
              verticalAlignment = Alignment.CenterVertically,
              horizontalArrangement = Arrangement.spacedBy(8.dp),
          ) {
@@ -4844,7 +5048,7 @@ index e30762d..2cc2120 100644
          }
          CopyrightText(
              screen,
-@@ -754,21 +789,7 @@ private fun EdgePinnedPill(
+@@ -754,21 +793,7 @@ private fun EdgePinnedPill(
      leading: @Composable () -> Unit,
      trailing: @Composable () -> Unit,
  ) {
@@ -4867,7 +5071,7 @@ index e30762d..2cc2120 100644
  }
  
  @Composable
-@@ -813,9 +834,11 @@ private fun AccountPill(onClick: () -> Unit) {
+@@ -813,9 +838,11 @@ private fun AccountPill(onClick: () -> Unit) {
      val hover = rememberHoverState()
      val ink = ButtonDefaults.contentColor(ControlStyle.Secondary)
      val chevronTint by animateColorAsState(if (hover.hovered) ink else MenuMutedIcon, menuFade())
@@ -4880,7 +5084,7 @@ index e30762d..2cc2120 100644
          hover.interactionSource,
          contentDescription = "Accounts, $name",
          leading = {
-@@ -845,24 +868,37 @@ private fun MenuIconButton(
+@@ -845,24 +872,37 @@ private fun MenuIconButton(
      tooltipPlacement: TooltipPlacement = TooltipPlacement.BelowEnd,
      onClick: () -> Unit = {},
  ) {
@@ -4934,7 +5138,7 @@ index e30762d..2cc2120 100644
      }
  }
  
-@@ -895,3 +931,276 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
+@@ -895,3 +935,278 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
      else runCatching { PolyBitmap.decode(Base64.getDecoder().decode(icon))!!.asComposeImageBitmap() }.getOrNull()
  }
  *///?}
@@ -4947,17 +5151,19 @@ index e30762d..2cc2120 100644
 +    val id = HippoBackgrounds.selected
 +    val ready = HippoBackgrounds.ready
 +    val file = remember(id, ready) { HippoBackgrounds.playable(id) }
-+    val player = remember(file) { file?.let { BackgroundPlayer(it) } }
-+    androidx.compose.runtime.DisposableEffect(player) { onDispose { player?.close() } }
-+    // Until the frames are ready, a still of a built-in
-+    val frame = player?.frame ?: id.removePrefix("builtin:").takeIf { id.startsWith("builtin:") }?.let { HippoBackgrounds.still(it) }
-+    if (frame != null) {
++    // The game draws the frames itself (full quality, see HippoVideoBackground); this only hands it the file
++    LaunchedEffect(file) { org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.use(file) }
++    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.use(null) } }
++    if (org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.showing) return
++    // Until the first frame is up (or while a built-in is prepared the first time), a still
++    val still = id.removePrefix("builtin:").takeIf { id.startsWith("builtin:") }?.let { HippoBackgrounds.still(it) }
++    if (still != null) {
 +        Image(
-+            frame,
++            still,
 +            contentDescription = null,
 +            modifier = modifier,
 +            contentScale = ContentScale.Crop,
-+            filterQuality = if (player?.pixelArt == true) FilterQuality.None else FilterQuality.Low,
++            filterQuality = FilterQuality.Medium,
 +        )
 +    }
 +}
@@ -9218,6 +9424,52 @@ index 2ff54ac..0000000
 -        }
 -    }
 -}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/preview/PlayerPreviewRenderer.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/preview/PlayerPreviewRenderer.kt
+index ea7d9e9..16a4e51 100644
+--- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/preview/PlayerPreviewRenderer.kt
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/preview/PlayerPreviewRenderer.kt
+@@ -628,8 +628,8 @@ object PlayerPreviewRenderer {
+         state.showCape = CapeResolver.capeOf(state.skin) != null
+         applyLocalSkinOptions(mc, state, source)
+         state.bodyRot = yawDeg
+-        state.yRot = 0f
+-        state.xRot = 0f
++        state.yRot = PreviewHeadLook.headYaw()
++        state.xRot = PreviewHeadLook.headPitch()
+         val bbH = state.boundingBoxHeight / state.scale
+         state.boundingBoxWidth /= state.scale
+         state.boundingBoxHeight = bbH
+@@ -750,8 +750,8 @@ object PlayerPreviewRenderer {
+         showRightPants = true
+         showCape = true
+         lightCoords = 0xF000F0
+-        yRot = 0f
+-        xRot = 0f
++        yRot = PreviewHeadLook.headYaw()
++        xRot = PreviewHeadLook.headPitch()
+         ageInTicks = previewTicks()
+     }
+ 
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/preview/PreviewHeadLook.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/preview/PreviewHeadLook.kt
+new file mode 100644
+index 0000000..0529c8a
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/preview/PreviewHeadLook.kt
+@@ -0,0 +1,14 @@
++package org.polyfrost.polyplus.client.gui.preview
++
++/**
++ * Hippo Client: lets the title-screen player look at the mouse, like Essential's. The menu sets where
++ * the head should point (relative to the body, in degrees); other previews leave it off and look ahead.
++ */
++object PreviewHeadLook {
++    @Volatile var enabled = false
++    @Volatile var yaw = 0f
++    @Volatile var pitch = 0f
++
++    fun headYaw(): Float = if (enabled) yaw else 0f
++    fun headPitch(): Float = if (enabled) pitch else 0f
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/screens/ShellFrame.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/screens/ShellFrame.kt
 index 1f6e547..b6b6cac 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/screens/ShellFrame.kt
@@ -10008,6 +10260,501 @@ index 5c78463..9af27cc 100644
        }
      }
    ]
+diff --git a/src/main/resources/assets/polyplus/hippo/icon_128.png b/src/main/resources/assets/polyplus/hippo/icon_128.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..e31bb90a1d0245acd451e0e970edec415d370c57
+GIT binary patch
+literal 10827
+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
+VOfz&{>bn2{002ovPDHLkV1m+;7z+RZ
+
+literal 0
+HcmV?d00001
+
+diff --git a/src/main/resources/assets/polyplus/hippo/icon_16.png b/src/main/resources/assets/polyplus/hippo/icon_16.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..d2d2ba4f2fdbb5d2648ae74735d73c09f8b6c561
+GIT binary patch
+literal 878
+zcmV-!1CjiRP)<h;3K|Lk000e1NJLTq000mG000mO1^@s6AM^iV0009uNkl<ZcwT)|
+z%WGU!82_EeJ@?+ZGtHw3IC+#hCPb1nNlmp{EE9z)NGk-HmC)$IQWQ5DH#S|k5xdC3
+zrBwU}vM3^$&5&BFVkoq+iEY(}J{(OuchZu~&D_Vi_Z+zw3e|<*=I|X3-|zAL4#EEy
+ze|h}SVMpY;pBWjCr^+ubz4Z3<)``gz{9);#T3A>}NO|mq(GI7u*R)I#DfPR}%_o#r
+z1As13LdQZWp9=%OQR?42*wNPh#V23QpL~R=wI<})!6W+M_$2Q9{U>((761Z52uS*h
+zkhFzX8bK5)Kx;<XuUe@Ko36XKbbWb|TS7$JUX!^G8q_chqLfn5L{Un?2q8Oui?;lh
+zE))thz4OCxEJ@<Ao+ta?`|k5kr+KWDynC-Ea&`_u7^LWwP*4Sh&fU9F+|>s~6uEU{
+z9p1KwH&4!}S6+WjIr%*GegA6?=!~tD5p*UXC93iM=?}60`2%nq2UjnzVD8<Ikdhl3
+z8KzgR{z8BF{vu{)XCq1pL6Ric@|xM1()4yb6#IHHKR=JTQ*)UI&1UnFC8$=bIKOlr
+zLI}b&bT&Dkb24OTjaVy0QHb@M>*(t4hH09hj6tPlh5<f1a|ZrS3w{uQ%Q%LV5(Os@
+z!!Qu|0rriKqOGGHXTLlP#uzUBxQvdrb_i}@W%)AJR#ws2sKaCeoO2FF8I;yAg@C~g
+z+~2r|>bXVKYBj8`t^zW_{^4=hmW}GUZ*iw~7d^#Z?CI+Vsg#d;oN*_N!c2dffjEw_
+zD_6kggGRc4^c8zCSQ^ZvMlymh1Y(__-f#m>K@7&2O08&mO`6N)2xE*0+rs3;Bnr7a
+zWRl5D*QIUC)><hdLrEE97MF3dNvJHELeMyg(;Px+m1wPX7=(-w3d0aY7)H8bB4rF=
+z3gitc>znR3Tq`*d#(0*49x;VkR$A>7hDa?(XIE$D$+h3EBT?~ooFw<_u6y&XnVF{t
+zo+|MJN2lJ%LiBi54!t_WEo-Xox&x<AeLQX1_U+^E9RHx$)l<K4?UD;1*|_q@$X3&9
+zA38koQ}$&ll?p4D%lyB?ZvVVC{MW^`J^uozRM_MFKODV!87-wPk^lez07*qoM6N<$
+Ef?o!rssI20
+
+literal 0
+HcmV?d00001
+
+diff --git a/src/main/resources/assets/polyplus/hippo/icon_32.png b/src/main/resources/assets/polyplus/hippo/icon_32.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..6d8dd02de33f302591ade11aa3da530a1e7e9826
+GIT binary patch
+literal 2287
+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
+JPDHLkV1o8`PqY94
+
+literal 0
+HcmV?d00001
+
+diff --git a/src/main/resources/assets/polyplus/hippo/icon_48.png b/src/main/resources/assets/polyplus/hippo/icon_48.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..47a43506da007dd374b7d390f813acd2a9546d26
+GIT binary patch
+literal 3851
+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
+N002ovPDHLkV1f(^dZz#Y
+
+literal 0
+HcmV?d00001
+
+diff --git a/src/main/resources/assets/polyplus/hippo/icon_64.png b/src/main/resources/assets/polyplus/hippo/icon_64.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..7f33dac511bcbcc0f679bc0bb2cbec12723b5254
+GIT binary patch
+literal 5320
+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
+aPx^ly+!_;onbP9`0000<MNUMnLSTYts4XD?
+
+literal 0
+HcmV?d00001
+
 diff --git a/src/main/resources/assets/polyplus/lang/en_us.json b/src/main/resources/assets/polyplus/lang/en_us.json
 index 62904bb..7529d53 100644
 --- a/src/main/resources/assets/polyplus/lang/en_us.json
@@ -13407,19 +14154,21 @@ zFf^d07;P!_uG#lHu;!+nvE$z$0BEKLN^elZQnrJE5<Z9e`BF-~zjzX@GZ+A}9s_S1
 g^j@KcNvaMFgs<mW*Wi2~002N$QA?pz&Mff%0lWAOr~m)}
 
 diff --git a/src/main/resources/mixins.polyplus.json b/src/main/resources/mixins.polyplus.json
-index 1f684ee..68776c8 100644
+index 1f684ee..394c8e9 100644
 --- a/src/main/resources/mixins.polyplus.json
 +++ b/src/main/resources/mixins.polyplus.json
-@@ -189,6 +189,8 @@
+@@ -189,6 +189,10 @@
      //"client.MixinSoundsScreen",
      "client.MixinScreenWatermark",
      //? if > 1.8.9
 +    "client.MixinInventoryBackground",
 +    //? if > 1.8.9
++    "client.NativeImagePixelsAccessor",
++    //? if > 1.8.9
      "client.MixinWatermarkMouse",
      "client.MixinServerSelectionList",
      //? if = 1.8.9
-@@ -385,6 +387,7 @@
+@@ -385,6 +389,7 @@
      "compat.spatialgui.MixinSpatialGUIClient",
      //? if > 1.8.9
      "compat.fabric.MixinClientPlayNetworkAddon",
