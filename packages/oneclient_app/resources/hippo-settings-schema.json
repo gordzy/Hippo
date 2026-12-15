@@ -1,0 +1,795 @@
+[
+ {
+  "id": "PolyPlusConfig",
+  "title": "Hippo Client",
+  "settings": [
+   {
+    "key": "tree:PolyPlusConfig:ramAdviceNotifications",
+    "title": "RAM Analysis Notifications",
+    "kind": "switch",
+    "description": "Check how much memory this pack actually needs and suggest a change when the current allocation is hurting performance. Shown at most once every two days.",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusConfig:performanceTelemetry",
+    "title": "Share Performance Stats",
+    "kind": "switch",
+    "description": "Send your in-game FPS stats, basic hardware info (CPU, GPU, RAM), video settings, installed mods and, while you are AFK, a short spark profile to Polyfrost. Hippo Client keeps this off and doesn't send it anywhere.",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusConfig:badModWarnings",
+    "title": "Problematic Mod Warnings",
+    "kind": "switch",
+    "description": "Warn on startup when an installed mod is on Polyfrost's list of mods known to cause crashes or conflicts.",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:brandedStartup",
+    "title": "Hippo Client Startup Screen",
+    "kind": "switch",
+    "description": "Show Hippo Client's loading screen and first launch card when the game starts. Turn this off to use Minecraft's own loading and accessibility screens.",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusConfig:startupTimeNotification",
+    "title": "Startup Time Notification",
+    "kind": "switch",
+    "description": "Show how long the game took to load once it finishes starting.",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusConfig:packVersionWarnings",
+    "title": "Resource Pack Version Warnings",
+    "kind": "switch",
+    "description": "Ask for confirmation before enabling a resource pack made for a different Minecraft version. Turn this off to enable such packs right away.",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:oneConfigSection",
+    "title": "Hippo Client Section in OneConfig",
+    "kind": "switch",
+    "description": "Show the Hippo Client pages in the OneConfig sidebar. These settings stay available from the Mods tab and Minecraft's options.",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:showOfficialCapeInstead",
+    "title": "Show my Minecraft cape instead",
+    "kind": "switch",
+    "description": "Other Hippo players see your official Minecraft cape rather than your Hippo cape.",
+    "subcategory": "Capes",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusConfig:capePriority",
+    "title": "Cape priority",
+    "kind": "dropdown",
+    "description": "Which cape you see on players who have both a Hippo cape and another cape.",
+    "subcategory": "Capes",
+    "value": 0,
+    "options": [
+     "Hippo capes first",
+     "Minecraft capes first"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusConfig:fullBrightHippoCapes",
+    "title": "Full-brightness Hippo capes",
+    "kind": "switch",
+    "description": "Show Hippo capes at full brightness, so they look the same in shade or while standing still.",
+    "subcategory": "Capes",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:hideOtherModsInMenu",
+    "title": "Only Hippo features in this menu",
+    "kind": "switch",
+    "description": "Other mods' settings are left to Mod Menu, so this menu only shows Hippo Client's own features.",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:menuBlur",
+    "title": "Menu blur",
+    "kind": "slider",
+    "description": "How much the game is blurred behind this menu. 0 is no blur.",
+    "value": 0.0,
+    "min": 0.0,
+    "max": 100.0
+   },
+   {
+    "key": "tree:PolyPlusConfig:dimInventoryBackground",
+    "title": "Darken behind inventories",
+    "kind": "switch",
+    "description": "Darken and blur the game behind your inventory, chests and other containers, like vanilla Minecraft does.",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusConfig:oneClientWindowTitle",
+    "title": "Hippo Client Window Title",
+    "kind": "switch",
+    "description": "Show Hippo Client and your Minecraft version in the game window's title.",
+    "subcategory": "Watermark",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:watermarkPosition",
+    "title": "Position",
+    "kind": "dropdown",
+    "description": "Where the watermark sits on your screen.",
+    "subcategory": "Watermark",
+    "options": [
+     "Top Left",
+     "Top Right",
+     "Bottom Left",
+     "Bottom Right",
+     "Top Center",
+     "Bottom Center",
+     "Left Center",
+     "Right Center"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusConfig:watermarkScale",
+    "title": "Scale",
+    "kind": "slider",
+    "description": "Watermark size, as a percentage of normal.",
+    "subcategory": "Watermark",
+    "value": 100.0,
+    "min": 50.0,
+    "max": 400.0,
+    "step": 5.0
+   },
+   {
+    "key": "tree:PolyPlusConfig:watermarkOffsetX",
+    "title": "Horizontal Offset",
+    "kind": "slider",
+    "description": "How far the watermark sits from the left or right edge of the screen.",
+    "subcategory": "Watermark",
+    "value": 6.0,
+    "min": 0.0,
+    "max": 200.0,
+    "step": 1.0
+   },
+   {
+    "key": "tree:PolyPlusConfig:watermarkOffsetY",
+    "title": "Vertical Offset",
+    "kind": "slider",
+    "description": "How far the watermark sits from the top or bottom edge of the screen.",
+    "subcategory": "Watermark",
+    "value": 6.0,
+    "min": 0.0,
+    "max": 200.0,
+    "step": 1.0
+   },
+   {
+    "key": "tree:PolyPlusConfig:watermarkAccentColor",
+    "title": "Use Accent Color",
+    "kind": "switch",
+    "description": "Draw the watermark in your OneConfig accent color.",
+    "subcategory": "Watermark",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:showPolyPlusIndicator",
+    "title": "Hippo Client User Indicators",
+    "kind": "switch",
+    "description": "Show a badge on the nametag and tab list of players who are using Hippo Client.",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:showChatEmoji",
+    "title": "Chat Emoji",
+    "kind": "switch",
+    "description": "Render :shortcode: and unicode emoji (e.g. :sob:) as Twemoji images in chat, and suggest them as you type.",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:disableNarratorWhileMuted",
+    "title": "Disable Narrator While Muted",
+    "kind": "switch",
+    "description": "Skip the narrator entirely while Master or Voice/Speech volume is 0% to prevent lagspikes.",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:autoRefreshSession",
+    "title": "Automatically Refresh Session",
+    "kind": "switch",
+    "description": "Automatically refresh your Microsoft account session when it expires.",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:acceptedLegalTerms",
+    "title": "Accept Terms of Service & Privacy Policy",
+    "kind": "switch",
+    "description": "Required for crash reports and Polyfrost's online features, like cosmetics and the client indicator. Minecraft multiplayer still works without it.",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:apiUrl",
+    "title": "API URL",
+    "kind": "dropdown",
+    "description": "The URL used for the Hippo Client API. Only change if you know what you're doing."
+   }
+  ]
+ },
+ {
+  "id": "PolyPlusMainMenuConfig",
+  "title": "Main Menu (Hippo Client)",
+  "settings": [
+   {
+    "key": "tree:PolyPlusMainMenuConfig:mainMenu",
+    "title": "Main Menu",
+    "kind": "dropdown",
+    "description": "Choose which main menu the game starts on.",
+    "options": [
+     "Lobby",
+     "Hippo Client",
+     "Vanilla"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:hideMainMenuQuickplay",
+    "title": "Hide Quickplay",
+    "kind": "switch",
+    "description": "Hide the Quickplay recent servers panel in the lobby.",
+    "subcategory": "Elements",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:swapMainMenuSideColumns",
+    "title": "Swap Quickplay and Player Preview",
+    "kind": "switch",
+    "description": "Show Quickplay on the right and your player preview on the left in the Hippo Client main menu.",
+    "subcategory": "Elements",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:hideMainMenuAltManager",
+    "title": "Hide Alt Manager",
+    "kind": "switch",
+    "description": "Hide the account/alt manager in the lobby.",
+    "subcategory": "Elements",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:hideMainMenuSocial",
+    "title": "Hide Social Button",
+    "kind": "switch",
+    "description": "Hide the Social tab in the lobby.",
+    "subcategory": "Elements",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:hideMainMenuCosmetics",
+    "title": "Hide Wardrobe Button",
+    "kind": "switch",
+    "description": "Hide the Wardrobe tab in the lobby.",
+    "subcategory": "Elements",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:hideMainMenuRealms",
+    "title": "Hide Realms Button",
+    "kind": "switch",
+    "description": "Hide the Realms button in the lobby.",
+    "subcategory": "Elements",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:hideMainMenuHostWorld",
+    "title": "Hide Host World Button",
+    "kind": "switch",
+    "description": "Hide the Host World button in the lobby.",
+    "subcategory": "Elements",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:hideMainMenuModButtons",
+    "title": "Hide Mod Buttons",
+    "kind": "switch",
+    "description": "Hide the buttons for supported mods in the lobby.",
+    "subcategory": "Elements",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:hideMainMenuFooter",
+    "title": "Hide Footer",
+    "kind": "switch",
+    "description": "Hide the footer row at the bottom of the lobby.",
+    "subcategory": "Elements",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:mainMenuFpsLimitMode",
+    "title": "Main Menu FPS Limit",
+    "kind": "dropdown",
+    "description": "Choose how the lobby frame cap is selected.",
+    "subcategory": "Performance",
+    "options": [
+     "Vanilla (60 FPS limit)",
+     "Smart (monitor refresh rate + 60)",
+     "Custom (15-260 value)"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:mainMenuFpsLimit",
+    "title": "Custom Main Menu FPS Limit",
+    "kind": "slider",
+    "description": "Frame cap used when Main Menu FPS Limit is set to Custom.",
+    "subcategory": "Performance",
+    "value": 260,
+    "min": 15.0,
+    "step": 5.0
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:mainMenuBackground",
+    "title": "Menu Backdrop",
+    "kind": "dropdown",
+    "description": "Choose what appears behind the Hippo Client main menu.",
+    "subcategory": "Background",
+    "options": [
+     "Hippo Client",
+     "Minecraft Panorama",
+     "Vanilla Panorama"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:customPanorama",
+    "title": "Custom Panorama",
+    "kind": "switch",
+    "description": "Use the Hippo Client panorama instead of the vanilla Minecraft one.",
+    "subcategory": "Background",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:hidePanoramaOverlay",
+    "title": "Hide Panorama Overlay",
+    "kind": "switch",
+    "description": "Remove the blue glow and darkening drawn on top of the panorama.",
+    "subcategory": "Background",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusMainMenuConfig:panoramaInAllMenus",
+    "title": "Panorama In All Menus",
+    "kind": "switch",
+    "description": "Keep the panorama behind every menu (settings, multiplayer, singleplayer, etc.) instead of the dirt background.",
+    "subcategory": "Background",
+    "value": true
+   }
+  ]
+ },
+ {
+  "id": "PolyPlusPauseConfig",
+  "title": "Pause Screen (Hippo Client)",
+  "settings": [
+   {
+    "key": "tree:PolyPlusPauseConfig:pauseScreenStyle",
+    "title": "Style",
+    "kind": "dropdown",
+    "description": "Picks how the pause screen looks.",
+    "subcategory": "Style",
+    "options": [
+     "Full",
+     "Spotlight",
+     "Compact",
+     "Classic",
+     "Vanilla"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:focusLossPauseStyle",
+    "title": "Unfocused",
+    "kind": "dropdown",
+    "description": "Picks how the pause screen looks when the game pauses because you clicked out of the window.",
+    "subcategory": "Style",
+    "options": [
+     "Same as above",
+     "Full",
+     "Spotlight",
+     "Compact",
+     "Classic",
+     "Vanilla"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:spotlightCameraPan",
+    "title": "Always pan camera",
+    "kind": "switch",
+    "description": "Moves the camera to your player when you pause, even with reduced motion on.",
+    "subcategory": "Style",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:flatPausePlayerPreview",
+    "title": "Player preview",
+    "kind": "switch",
+    "description": "Shows your player beside the menu. In Spotlight, it only shows when the camera can't move to you.",
+    "subcategory": "Style",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:vanillaPausePlayerPanel",
+    "title": "Player preview",
+    "kind": "switch",
+    "description": "Shows your player with Social and Wardrobe beside the menu.",
+    "subcategory": "Style",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:compactPauseMenuPanel",
+    "title": "Compact buttons",
+    "kind": "switch",
+    "description": "Puts the buttons in rows under the menu instead.",
+    "subcategory": "Style",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:pauseVignette",
+    "title": "Vignette",
+    "kind": "switch",
+    "description": "Darkens the top and bottom edges behind the menu.",
+    "subcategory": "Style",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:classicOpenAnimation",
+    "title": "Open animation",
+    "kind": "switch",
+    "description": "Fades and slides the menu in when you pause.",
+    "subcategory": "Style",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:classicWidgetCorner",
+    "title": "Widget position",
+    "kind": "dropdown",
+    "description": "Where the widgets sit on the Classic pause screen.",
+    "subcategory": "Style",
+    "options": [
+     "Top right",
+     "Bottom left"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:compactWidgetCorner",
+    "title": "Widget position",
+    "kind": "dropdown",
+    "description": "Where the widgets sit on the Compact pause screen.",
+    "subcategory": "Style",
+    "options": [
+     "Top right",
+     "Bottom left"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:replacePauseLanButton",
+    "title": "Host World button",
+    "kind": "switch",
+    "description": "Swaps Open to LAN for Host World.",
+    "subcategory": "Menu",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:pauseMediaInMenu",
+    "title": "Pause media",
+    "kind": "switch",
+    "description": "Pauses music or videos on your computer while the pause menu is open, and plays them again when you go back to the game.",
+    "subcategory": "Menu",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusPauseConfig:cursorOnQuit",
+    "title": "Cursor on Disconnect",
+    "kind": "switch",
+    "description": "Puts the cursor on Disconnect (or Save and Quit) when you pause.",
+    "subcategory": "Menu",
+    "value": false
+   }
+  ]
+ },
+ {
+  "id": "PolyPlusCosmeticsConfig",
+  "title": "Cosmetics (Hippo Client)",
+  "settings": [
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:hideHeadCosmeticsWithHelmet",
+    "title": "Hide Head Cosmetics With Helmet",
+    "kind": "switch",
+    "description": "Automatically hide hat cosmetics when a helmet is equipped to avoid clipping.",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:hideFeetCosmeticsWithBoots",
+    "title": "Hide Feet Cosmetics With Boots",
+    "kind": "switch",
+    "description": "Automatically hide boots cosmetics when boots are equipped to avoid clipping.",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:cosmeticMotion",
+    "title": "Cosmetic Motion",
+    "kind": "dropdown",
+    "description": "How much cosmetics move. Reduced turns off particles, trails and flashing. Off keeps every cosmetic still.",
+    "options": [
+     "Full",
+     "Reduced",
+     "Off"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:cosmeticSounds",
+    "title": "Cosmetic Sounds",
+    "kind": "dropdown",
+    "description": "Whose cosmetics can play sounds. Own means only yours.",
+    "options": [
+     "Off",
+     "Own",
+     "Everyone"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:cosmeticPhysics",
+    "title": "Cosmetic Physics",
+    "kind": "dropdown",
+    "description": "Lets tails, ears and ribbons swing as players move. Own Only keeps it to your own cosmetics.",
+    "options": [
+     "On",
+     "Own Only",
+     "Off"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:petPlay",
+    "title": "Pet Interactions",
+    "kind": "dropdown",
+    "description": "Choose whose pets yours can greet, nap and play with when you stand near each other.",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Off"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:cosmeticDetailDistance",
+    "title": "Detail Distance",
+    "kind": "slider",
+    "description": "Players within this many blocks show every cosmetic detail. Further away, particles, trails and swinging parts are left out.",
+    "subcategory": "Detail",
+    "value": 24.0,
+    "min": 0.0,
+    "max": 64.0,
+    "step": 1.0
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:cosmeticFullDetailPlayers",
+    "title": "Full Detail Players",
+    "kind": "slider",
+    "description": "How many nearby players show every cosmetic detail at once. Lower it if busy places feel slow.",
+    "subcategory": "Detail",
+    "value": 32.0,
+    "min": 0.0,
+    "max": 128.0,
+    "step": 1.0
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:capesVisibility",
+    "title": "Capes",
+    "kind": "dropdown",
+    "description": "Choose whose capes you can see.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:wingsVisibility",
+    "title": "Wings",
+    "kind": "dropdown",
+    "description": "Choose whose wings you can see.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:glovesVisibility",
+    "title": "Gloves",
+    "kind": "dropdown",
+    "description": "Choose whose glove cosmetics you can see.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:hatsVisibility",
+    "title": "Head",
+    "kind": "dropdown",
+    "description": "Choose whose head cosmetics you can see.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:bootsVisibility",
+    "title": "Feet",
+    "kind": "dropdown",
+    "description": "Choose whose feet cosmetics you can see.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:backsVisibility",
+    "title": "Back",
+    "kind": "dropdown",
+    "description": "Choose whose back cosmetics you can see.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:tailsVisibility",
+    "title": "Tails",
+    "kind": "dropdown",
+    "description": "Choose whose tails you can see.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:shouldersVisibility",
+    "title": "Shoulders",
+    "kind": "dropdown",
+    "description": "Choose whose shoulder cosmetics you can see.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:aurasVisibility",
+    "title": "Auras",
+    "kind": "dropdown",
+    "description": "Choose whose auras you can see.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:nameplatesVisibility",
+    "title": "Nameplates",
+    "kind": "dropdown",
+    "description": "Choose whose nameplates you can see.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:effectsVisibility",
+    "title": "Effects",
+    "kind": "dropdown",
+    "description": "Choose whose effects you can see.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:eventEffectsVisibility",
+    "title": "Event Effects",
+    "kind": "dropdown",
+    "description": "Choose whose event effects you can see. These play when something happens to a player.",
+    "subcategory": "Visibility",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "Self",
+     "No One"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:nameplateEffects",
+    "title": "Nameplate Effects",
+    "kind": "dropdown",
+    "description": "How nameplate effects are drawn. Try CPU if they look wrong with your graphics card or shaders. Off hides them.",
+    "subcategory": "Nameplates",
+    "options": [
+     "GPU",
+     "CPU",
+     "Off"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:nameplateAnimatedNames",
+    "title": "Animated Names",
+    "kind": "switch",
+    "description": "Let nameplates move and restyle the letters of player names. Off keeps names as plain text.",
+    "subcategory": "Nameplates",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusCosmeticsConfig:duoEmoteRequests",
+    "title": "Duo Emote Requests",
+    "kind": "dropdown",
+    "description": "Choose who can ask you to do a duo emote. Requests from players you blocked are always turned down.",
+    "subcategory": "Emotes",
+    "options": [
+     "Everyone",
+     "Friends Only",
+     "No One"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "PolyPlusScreensConfig",
+  "title": "Screens (Hippo Client)",
+  "settings": [
+   {
+    "key": "tree:PolyPlusScreensConfig:customSettings",
+    "title": "Settings",
+    "kind": "switch",
+    "description": "Uses Hippo Client's settings, controls and resource packs pages.",
+    "subcategory": "Screens",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusScreensConfig:customWorlds",
+    "title": "Create and edit world",
+    "kind": "switch",
+    "description": "Uses Hippo Client's screens for making and editing worlds.",
+    "subcategory": "Screens",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusScreensConfig:customConnecting",
+    "title": "Connecting",
+    "kind": "switch",
+    "description": "Uses Hippo Client's screens while joining and leaving servers and worlds.",
+    "subcategory": "Screens",
+    "value": false
+   }
+  ]
+ }
+]

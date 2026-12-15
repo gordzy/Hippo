@@ -880,10 +880,10 @@ index 0000000..d7f2744
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoLauncherSettings.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoLauncherSettings.kt
 new file mode 100644
-index 0000000..1a5c061
+index 0000000..5773d71
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoLauncherSettings.kt
-@@ -0,0 +1,276 @@
+@@ -0,0 +1,275 @@
 +package org.polyfrost.polyplus.client
 +
 +import com.google.gson.Gson
@@ -1150,7 +1150,6 @@ index 0000000..1a5c061
 +        "PolyPlusPauseConfig.pauseVignette", "PolyPlusPauseConfig.compactPauseMenuPanel", "PolyPlusConfig.showChatEmoji",
 +        "PolyPlusConfig.oneClientWindowTitle", "PolyPlusConfig.disableNarratorWhileMuted", "PolyPlusConfig.badModWarnings",
 +        "PolyPlusConfig.packVersionWarnings", "PolyPlusConfig.ramAdviceNotifications", "PolyPlusConfig.startupTimeNotification",
-+        "PolyPlusConfig.voiceEnabled", "PolyPlusConfig.voiceNoiseSuppression",
 +    )
 +
 +    /** Some switches change how players are drawn; this makes them redraw */
@@ -1490,10 +1489,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..bcec201 100644
+index 2f844b9..04774b8 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,515 @@
+@@ -1,354 +1,517 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -2037,6 +2036,8 @@ index 2f844b9..bcec201 100644
 +    }
 +
 +    fun initialize() {
++        // Hippo has no party, so party voice never starts (no Polyfrost voice connections)
++        PolyPlusConfig.voiceEnabled = false
 +        step("sentry") { PolyPlusSentry.initialize() }
 +        step("crash outcome tracker") { CrashOutcomeTracker.installHeartbeat() }
 +        step("crash log upload") { SCOPE.launch(Dispatchers.IO) { PolyPlusCrashLogUploader.uploadPending() } }
@@ -2395,7 +2396,7 @@ index d669db0..a809d03 100644
                      )
                  } else {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-index 6e29458..0b1d576 100644
+index 6e29458..404941e 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 @@ -7,6 +7,7 @@ import org.polyfrost.oneconfig.api.config.v1.Config
@@ -2571,7 +2572,17 @@ index 6e29458..0b1d576 100644
      )
      var showPolyPlusIndicator = true
  
-@@ -373,7 +440,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -346,7 +413,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+         category = "Multiplayer",
+         subcategory = "Voice",
+     )
+-    var voiceEnabled = true
++    // Hippo: off. Party and voice relied on Polyfrost's servers, which Hippo doesn't use
++    var voiceEnabled = false
+ 
+     @JvmStatic
+     @Switch(
+@@ -373,7 +441,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          category = "Multiplayer",
          subcategory = "Voice",
      )
@@ -2580,7 +2591,7 @@ index 6e29458..0b1d576 100644
          PartyVoice.onPushToTalk(state)
          true
      }
-@@ -614,9 +681,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -614,9 +682,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Socials Menu",
          subcategory = "Keybinds",
@@ -2592,7 +2603,7 @@ index 6e29458..0b1d576 100644
          if (state) {
              SocialOverlay.toggle()
          }
-@@ -626,7 +693,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -626,7 +694,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Emote Wheel",
          subcategory = "Keybinds",
@@ -2601,7 +2612,7 @@ index 6e29458..0b1d576 100644
      )
      var emoteWheelKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          EmoteWheelKeybind.onKeybindState(state)
-@@ -648,7 +715,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -648,7 +716,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Join a duo emote someone asked you to do",
      )
@@ -2610,7 +2621,7 @@ index 6e29458..0b1d576 100644
          DuoEmotes.onAcceptKey(state)
          true
      }
-@@ -658,7 +725,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -658,7 +726,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Say no to a duo emote someone asked you to do",
      )
@@ -2619,7 +2630,7 @@ index 6e29458..0b1d576 100644
          DuoEmotes.onDeclineKey(state)
          true
      }
-@@ -666,7 +733,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -666,7 +734,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Open Wardrobe",
          subcategory = "Keybinds",
@@ -2628,7 +2639,7 @@ index 6e29458..0b1d576 100644
      )
      var wardrobeKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          if (state) {
-@@ -716,12 +783,12 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -716,12 +784,12 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Tap to ping what you're looking at. Hold to choose a ping.",
      )

@@ -264,7 +264,9 @@ impl Component for AnimatedAppOutlet {
             show_overlay.then(|| appshell_overlay(chrome_opacity))
         };
 
-        let back = (!is_home).then(|| {
+        // Skins and Mods are top-bar tabs like Home, so they get no back link
+        let top_tab = matches!(to, Route::HippoSkins {} | Route::HippoMods {});
+        let back = (!is_home && !top_tab).then(|| {
             rect()
                 .opacity(chrome_opacity)
                 .child(back_button(&back_title))

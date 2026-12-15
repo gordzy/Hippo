@@ -10,78 +10,69 @@ use std::path::PathBuf;
 
 use freya::prelude::*;
 
-use crate::components::{Button, IconType, ScrollArea, TextInput, toggle_controlled};
+use crate::components::{Button, Icon, IconType, ScrollArea, TextInput, toggle_controlled};
 use crate::theme::{colors, text_size};
-use crate::view::app::settings::settings_row;
+use crate::ui::border_all_color;
 
 struct Feature {
     key: &'static str,
     title: &'static str,
     description: &'static str,
     default: bool,
+    icon: IconType,
 }
 
-const fn feature(key: &'static str, title: &'static str, description: &'static str, default: bool) -> Feature {
-    Feature { key, title, description, default }
+const fn feature(key: &'static str, title: &'static str, description: &'static str, default: bool, icon: IconType) -> Feature {
+    Feature { key, title, description, default, icon }
 }
 
 struct Section {
     title: &'static str,
-    icon: IconType,
     features: &'static [Feature],
 }
 
 const SECTIONS: &[Section] = &[
     Section {
         title: "Capes and badges",
-        icon: IconType::PaintPour,
         features: &[
-            feature("PolyPlusConfig.showPolyPlusIndicator", "Hippo badges", "Show a hippo next to the names of other Hippo players.", true),
-            feature("PolyPlusConfig.fullBrightHippoCapes", "Full-brightness Hippo capes", "Hippo capes look the same in shade or while standing still.", true),
-            feature("PolyPlusConfig.showOfficialCapeInstead", "Show my Minecraft cape instead", "Other Hippo players see your official cape rather than your Hippo cape.", false),
-            feature("PolyPlusCosmeticsConfig.nameplateAnimatedNames", "Animated names", "Let animated name styles play above players.", true),
+            feature("PolyPlusConfig.showPolyPlusIndicator", "Hippo badges", "Show a hippo next to the names of other Hippo players.", true, IconType::IconLogo),
+            feature("PolyPlusConfig.fullBrightHippoCapes", "Full-brightness Hippo capes", "Hippo capes look the same in shade or while standing still.", true, IconType::Moon01),
+            feature("PolyPlusConfig.showOfficialCapeInstead", "Show my Minecraft cape instead", "Other Hippo players see your official cape rather than your Hippo cape.", false, IconType::Eye),
+            feature("PolyPlusCosmeticsConfig.nameplateAnimatedNames", "Animated names", "Let animated name styles play above players.", true, IconType::Brush01),
         ],
     },
     Section {
         title: "Menus",
-        icon: IconType::Sliders04,
         features: &[
-            feature("PolyPlusConfig.dimInventoryBackground", "Darken behind inventories", "Darken and blur the game behind inventories and chests, like vanilla.", false),
-            feature("PolyPlusMainMenuConfig.modernInGameMenus", "Modern in-game menus", "Hippo's look for the menus you open while playing.", true),
-            feature("PolyPlusMainMenuConfig.panoramaInAllMenus", "Background in all menus", "Keep the menu background behind every menu, not just the title screen.", true),
-            feature("PolyPlusMainMenuConfig.hideMainMenuFooter", "Hide the title screen footer", "Hide the version and copyright line at the bottom.", false),
-            feature("PolyPlusPauseConfig.pauseVignette", "Pause menu vignette", "Darken the edges of the screen behind the pause menu.", true),
-            feature("PolyPlusPauseConfig.compactPauseMenuPanel", "Compact pause menu", "Smaller buttons in the pause menu.", false),
+            feature("PolyPlusConfig.dimInventoryBackground", "Darken behind inventories", "Darken and blur the game behind inventories and chests, like vanilla.", false, IconType::Square),
+            feature("PolyPlusMainMenuConfig.modernInGameMenus", "Modern in-game menus", "Hippo's look for the menus you open while playing.", true, IconType::LayersThree01),
+            feature("PolyPlusMainMenuConfig.panoramaInAllMenus", "Background in all menus", "Keep the menu background behind every menu, not just the title screen.", true, IconType::Colors),
+            feature("PolyPlusMainMenuConfig.hideMainMenuFooter", "Hide the title screen footer", "Hide the version and copyright line at the bottom.", false, IconType::LayoutTop),
+            feature("PolyPlusPauseConfig.pauseVignette", "Pause menu vignette", "Darken the edges of the screen behind the pause menu.", true, IconType::PaintPour),
+            feature("PolyPlusPauseConfig.compactPauseMenuPanel", "Compact pause menu", "Smaller buttons in the pause menu.", false, IconType::LayoutRight),
         ],
     },
     Section {
         title: "Chat and window",
-        icon: IconType::Globe01,
         features: &[
-            feature("PolyPlusConfig.showChatEmoji", "Chat emoji", "Show emoji in chat and the emoji picker.", true),
-            feature("PolyPlusConfig.oneClientWindowTitle", "Hippo window title", "Show Hippo Client and your version in the game window title.", true),
-            feature("PolyPlusConfig.disableNarratorWhileMuted", "Quiet narrator when muted", "Keep the narrator quiet while the game is muted.", true),
+            feature("PolyPlusConfig.showChatEmoji", "Chat emoji", "Show emoji in chat and the emoji picker.", true, IconType::FaceSmile),
+            feature("PolyPlusConfig.oneClientWindowTitle", "Hippo window title", "Show Hippo Client and your version in the game window title.", true, IconType::Maximize01),
+            feature("PolyPlusConfig.disableNarratorWhileMuted", "Quiet narrator when muted", "Keep the narrator quiet while the game is muted.", true, IconType::MessageTextSquare01),
         ],
     },
     Section {
         title: "Notifications",
-        icon: IconType::File02,
         features: &[
-            feature("PolyPlusConfig.badModWarnings", "Problem mod warnings", "Warn when a mod is known to cause problems.", true),
-            feature("PolyPlusConfig.packVersionWarnings", "Resource pack warnings", "Warn when a resource pack was made for another version.", true),
-            feature("PolyPlusConfig.ramAdviceNotifications", "RAM advice", "Suggest a memory change when the current amount slows the game down.", false),
-            feature("PolyPlusConfig.startupTimeNotification", "Startup time", "Say how long the game took to start.", false),
-        ],
-    },
-    Section {
-        title: "Party voice",
-        icon: IconType::DownloadCloud02,
-        features: &[
-            feature("PolyPlusConfig.voiceEnabled", "Party voice", "Talk with your party in game.", true),
-            feature("PolyPlusConfig.voiceNoiseSuppression", "Noise suppression", "Filter background noise from your microphone.", true),
+            feature("PolyPlusConfig.badModWarnings", "Problem mod warnings", "Warn when a mod is known to cause problems.", true, IconType::AlertTriangle),
+            feature("PolyPlusConfig.packVersionWarnings", "Resource pack warnings", "Warn when a resource pack was made for another version.", true, IconType::FileX02),
+            feature("PolyPlusConfig.ramAdviceNotifications", "RAM advice", "Suggest a memory change when the current amount slows the game down.", false, IconType::Database01),
+            feature("PolyPlusConfig.startupTimeNotification", "Startup time", "Say how long the game took to start.", false, IconType::ClockRewind),
         ],
     },
 ];
+
+/// Every Hippo setting, shipped with the launcher so they're editable before the game has run
+const BUNDLED_SCHEMA: &str = include_str!("../../../resources/hippo-settings-schema.json");
 
 const LAUNCHER_FILE: &str = "launcher-settings.json";
 const CURRENT_FILE: &str = "current-settings.json";
@@ -202,16 +193,21 @@ struct SchemaConfig {
     settings: Vec<SchemaSetting>,
 }
 
-/// Every Hippo setting, as the game last described them; empty until Hippo has run once
+/// Every Hippo setting: as the game last described them, or the list shipped with the launcher
 fn load_schema() -> Vec<SchemaConfig> {
-    let Some(dir) = oneclient_common::paths::shared_minecraft_dir().ok() else {
-        return Vec::new();
-    };
-    let hippo = dir.join("config").join("hippo");
-    let mut configs: Vec<SchemaConfig> = std::fs::read(hippo.join("settings-schema.json"))
+    let from_game: Option<Vec<SchemaConfig>> = oneclient_common::paths::shared_minecraft_dir()
         .ok()
+        .and_then(|dir| std::fs::read(dir.join("config").join("hippo").join("settings-schema.json")).ok())
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
+        .filter(|configs: &Vec<SchemaConfig>| !configs.is_empty());
+    let mut configs = from_game.unwrap_or_else(|| serde_json::from_str(BUNDLED_SCHEMA).unwrap_or_default());
+    // Party and voice aren't part of Hippo
+    for config in &mut configs {
+        config.settings.retain(|s| {
+            let words = format!("{} {}", s.key, s.subcategory.clone().unwrap_or_default()).to_lowercase();
+            !words.contains("voice") && !words.contains("party")
+        });
+    }
     // What was changed here since the game last ran wins over what the game last reported
     let pending = read_all();
     for config in &mut configs {
@@ -244,136 +240,135 @@ pub struct HippoMods;
 impl Component for HippoMods {
     fn render(&self) -> impl IntoElement {
         let values = use_state(load);
+        let search = use_state(String::new);
+        let mut open_config = use_state(|| None::<String>);
+        let schema = use_state(load_schema);
+        let mut running = use_state(|| false);
+
+        use_hook(move || {
+            spawn(async move {
+                loop {
+                    let now = crate::launcher::state().is_ok_and(|s| !s.games.running_ids().is_empty());
+                    if now != *running.peek() {
+                        running.set(now);
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
+            });
+        });
+
+        let query = search.read().trim().to_lowercase();
+        let matches = |title: &str, description: &str| {
+            query.is_empty() || title.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
+        };
 
         let mut body = rect()
             .vertical()
             .width(Size::fill())
             .padding(Gaps::new(0., 40., 40., 40.))
-            .spacing(24.)
-            .child(header());
+            .spacing(20.)
+            .child(header())
+            .child(
+                rect()
+                    .horizontal()
+                    .spacing(8.)
+                    .cross_align(Alignment::Center)
+                    .child(Icon::new(IconType::SearchMd).size(18.).color(colors::fg_secondary()))
+                    .child(Input::new(search).placeholder("Search features and settings").width(Size::px(360.))),
+            );
 
+        let configs = schema.read().clone();
         for section in SECTIONS {
-            let mut rows = rect().vertical().width(Size::fill()).spacing(8.).child(
+            let shown: Vec<&Feature> = section.features.iter().filter(|f| matches(f.title, f.description)).collect();
+            if shown.is_empty() {
+                continue;
+            }
+            body = body.child(
                 label()
                     .text(section.title)
                     .font_size(text_size(15.))
                     .font_weight(FontWeight::SEMI_BOLD)
                     .color(colors::fg_primary()),
             );
-            for feature in section.features {
-                let key = feature.key;
-                let on = values.read().get(key).copied().unwrap_or(feature.default);
+            let mut grid = rect().vertical().spacing(12.);
+            let mut row = rect().horizontal().spacing(12.);
+            let mut options_here: Option<String> = None;
+            for (n, f) in shown.iter().enumerate() {
+                let key = f.key;
+                let on = values.read().get(key).copied().unwrap_or(f.default);
+                let config_id = key.split('.').next().unwrap_or_default().to_string();
+                if open_config.read().as_deref() == Some(key) {
+                    options_here = Some(config_id.clone());
+                }
                 let mut values = values;
-                let on_toggle: EventHandler<()> = (move |()| {
-                    let mut next = values.read().clone();
-                    next.insert(key.to_string(), !on);
-                    save(&next);
-                    values.set(next);
-                })
-                .into();
-                rows = rows.child(settings_row(
-                    section.icon,
-                    feature.title,
-                    feature.description,
-                    toggle_controlled(on, on_toggle),
+                row = row.child(feature_card(
+                    f,
+                    on,
+                    move || {
+                        let mut next = values.read().clone();
+                        next.insert(key.to_string(), !on);
+                        save(&next);
+                        values.set(next);
+                    },
+                    move || {
+                        let now = open_config.read().as_deref() == Some(key);
+                        open_config.set(if now { None } else { Some(key.to_string()) });
+                    },
                 ));
-            }
-            body = body.child(rows);
-        }
-
-        body = body.child(
-            rect()
-                .vertical()
-                .spacing(8.)
-                .child(
-                    label()
-                        .text("HUD")
-                        .font_size(text_size(15.))
-                        .font_weight(FontWeight::SEMI_BOLD)
-                        .color(colors::fg_primary()),
-                )
-                .child(
-                    rect()
-                        .horizontal()
-                        .spacing(10.)
-                        .cross_align(Alignment::Center)
-                        .child(
-                            Button::new()
-                                .primary()
-                                .on_press(move |_| send_command("hud"))
-                                .child(label().text("Open the HUD editor")),
-                        )
-                        .child(
-                            Button::new()
-                                .secondary()
-                                .on_press(move |_| send_command("settings"))
-                                .child(label().text("Open settings in game")),
-                        ),
-                )
-                .child(
-                    label()
-                        .text("These open in the game while it's running.")
-                        .font_size(text_size(12.))
-                        .color(colors::fg_secondary()),
-                ),
-        );
-
-        let schema = use_state(load_schema);
-        let mut open_config = use_state(|| None::<String>);
-        let configs = schema.read().clone();
-        if configs.is_empty() {
-            body = body.child(
-                label()
-                    .text("Every other setting shows up here after you start Hippo once.")
-                    .font_size(text_size(12.))
-                    .color(colors::fg_secondary()),
-            );
-        } else {
-            let mut list = rect().vertical().spacing(8.).child(
-                label()
-                    .text("All settings")
-                    .font_size(text_size(15.))
-                    .font_weight(FontWeight::SEMI_BOLD)
-                    .color(colors::fg_primary()),
-            );
-            for config in configs {
-                let id = config.id.clone();
-                let expanded = open_config.read().as_deref() == Some(id.as_str());
-                list = list.child(
-                    Button::new()
-                        .secondary()
-                        .on_press(move |_| {
-                            let now = open_config.read().as_deref() == Some(id.as_str());
-                            open_config.set(if now { None } else { Some(id.clone()) });
-                        })
-                        .child(label().text(format!(
-                            "{} {} ({} settings)",
-                            if expanded { "▾" } else { "▸" },
-                            config.title,
-                            config.settings.len()
-                        ))),
-                );
-                if expanded {
-                    let mut last_group: Option<String> = None;
-                    for setting in config.settings {
-                        if setting.subcategory != last_group {
-                            last_group = setting.subcategory.clone();
-                            if let Some(group) = &last_group {
-                                list = list.child(
-                                    label()
-                                        .text(group.clone())
-                                        .font_size(text_size(13.))
-                                        .font_weight(FontWeight::SEMI_BOLD)
-                                        .color(colors::fg_secondary()),
-                                );
-                            }
-                        }
-                        list = list.child(SettingRow { setting });
-                    }
+                if n % 5 == 4 {
+                    grid = grid.child(row);
+                    row = rect().horizontal().spacing(12.);
                 }
             }
-            body = body.child(list);
+            grid = grid.child(row);
+            body = body.child(grid);
+            // A card's OPTIONS opens its settings right under its section
+            if let Some(id) = options_here
+                && let Some(config) = configs.iter().find(|c| c.id == id)
+            {
+                body = body.child(options_panel(config.clone(), &query));
+            }
         }
+
+        // Settings that match a search but don't belong to a card
+        if !query.is_empty() {
+            for config in &configs {
+                let hits: Vec<SchemaSetting> = config
+                    .settings
+                    .iter()
+                    .filter(|s| matches(&s.title, s.description.as_deref().unwrap_or_default()))
+                    .cloned()
+                    .collect();
+                if !hits.is_empty() {
+                    body = body.child(options_panel(SchemaConfig { id: config.id.clone(), title: config.title.clone(), settings: hits }, ""));
+                }
+            }
+        }
+
+        // HUD: only useful while the game is running
+        let hud = rect().vertical().spacing(8.).child(
+            label()
+                .text("HUD")
+                .font_size(text_size(15.))
+                .font_weight(FontWeight::SEMI_BOLD)
+                .color(colors::fg_primary()),
+        );
+        body = body.child(if *running.read() {
+            hud.child(
+                rect()
+                    .horizontal()
+                    .spacing(10.)
+                    .child(Button::new().primary().on_press(move |_| send_command("hud")).child(label().text("Open the HUD editor")))
+                    .child(Button::new().secondary().on_press(move |_| send_command("settings")).child(label().text("Open settings in game"))),
+            )
+        } else {
+            hud.child(
+                label()
+                    .text("Start the game to edit your HUD.")
+                    .font_size(text_size(12.))
+                    .color(colors::fg_secondary()),
+            )
+        });
 
         rect()
             .vertical()
@@ -382,6 +377,97 @@ impl Component for HippoMods {
             .overflow(Overflow::Clip)
             .child(ScrollArea::new().width(Size::fill()).height(Size::fill()).child(body))
     }
+}
+
+/// A square card like Hippo's in-game mods menu: icon and name, an OPTIONS bar, and a full-width
+/// green ENABLED or red DISABLED bar that switches it
+fn feature_card(f: &Feature, on: bool, mut toggle: impl FnMut() + 'static, mut options: impl FnMut() + 'static) -> Element {
+    let bar = |text: &str| label().text(text.to_string()).font_size(text_size(12.)).font_weight(FontWeight::BOLD).color(Color::WHITE);
+    rect()
+        .vertical()
+        .width(Size::px(170.))
+        .height(Size::px(190.))
+        .background(colors::ghost_overlay())
+        .border(border_all_color(1., colors::component_border()))
+        .child(
+            rect()
+                .vertical()
+                .width(Size::fill())
+                .height(Size::flex(1.))
+                .padding(Gaps::new_all(10.))
+                .spacing(10.)
+                .main_align(Alignment::Center)
+                .cross_align(Alignment::Center)
+                .child(Icon::new(f.icon).size(34.).color(colors::fg_primary()))
+                .child(
+                    label()
+                        .text(f.title)
+                        .font_size(text_size(13.))
+                        .font_weight(FontWeight::SEMI_BOLD)
+                        .color(colors::fg_primary())
+                        .text_align(TextAlign::Center)
+                        .max_lines(2),
+                ),
+        )
+        .child(
+            rect()
+                .width(Size::fill())
+                .height(Size::px(26.))
+                .background(colors::component_border())
+                .main_align(Alignment::Center)
+                .cross_align(Alignment::Center)
+                .on_press(move |_| options())
+                .child(bar("OPTIONS")),
+        )
+        .child(
+            rect()
+                .width(Size::fill())
+                .height(Size::px(30.))
+                .background(if on { Color::from_rgb(47, 179, 90) } else { Color::from_rgb(200, 55, 55) })
+                .main_align(Alignment::Center)
+                .cross_align(Alignment::Center)
+                .on_press(move |_| toggle())
+                .child(bar(if on { "ENABLED" } else { "DISABLED" })),
+        )
+        .into_element()
+}
+
+fn options_panel(config: SchemaConfig, query: &str) -> Element {
+    let mut list = rect()
+        .vertical()
+        .width(Size::fill())
+        .spacing(4.)
+        .padding(Gaps::new_all(10.))
+        .background(colors::ghost_overlay())
+        .border(border_all_color(1., colors::component_border()))
+        .child(
+            label()
+                .text(config.title.clone())
+                .font_size(text_size(14.))
+                .font_weight(FontWeight::SEMI_BOLD)
+                .color(colors::fg_primary()),
+        );
+    let mut last_group: Option<String> = None;
+    for setting in config.settings {
+        let text = format!("{} {}", setting.title, setting.description.clone().unwrap_or_default()).to_lowercase();
+        if !query.is_empty() && !text.contains(query) {
+            continue;
+        }
+        if setting.subcategory != last_group {
+            last_group = setting.subcategory.clone();
+            if let Some(group) = &last_group {
+                list = list.child(
+                    label()
+                        .text(group.clone())
+                        .font_size(text_size(13.))
+                        .font_weight(FontWeight::SEMI_BOLD)
+                        .color(colors::fg_secondary()),
+                );
+            }
+        }
+        list = list.child(SettingRow { setting });
+    }
+    list.into_element()
 }
 
 fn header() -> Element {

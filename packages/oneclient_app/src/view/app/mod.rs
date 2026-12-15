@@ -2,7 +2,9 @@ mod analytics;
 mod clusters;
 mod debug;
 mod hippo_mods;
+mod hippo_cape_api;
 mod hippo_skins;
+mod skin_render;
 mod home;
 mod stats;
 
