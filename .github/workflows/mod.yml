@@ -48,9 +48,11 @@ jobs:
           rm src/main/resources/natives/libEOSSDK-Mac-Shipping.dylib src/main/resources/natives/libEOSSDK-Linux-Shipping.so src/main/resources/natives/EOSSDK-Win64-Shipping.dll
           # Hippo leaves out world hosting and the lobby, so their library and sounds stay out of the jar
           rm -r src/main/resources/assets/polyplus/sounds src/main/resources/assets/polyplus/sounds.json
-          # Hippo's own files kept outside the patch because they're large: the built-in backgrounds
-          mkdir -p src/main/resources/assets/polyplus
-          cp -r ../mod/resources/hippo src/main/resources/assets/polyplus/
+          # Hippo's own large files kept outside the patch, if any
+          if [ -d ../mod/resources/hippo ]; then
+            mkdir -p src/main/resources/assets/polyplus
+            cp -r ../mod/resources/hippo src/main/resources/assets/polyplus/
+          fi
 
       - name: Build
         if: steps.jar.outputs.cache-hit != 'true'
