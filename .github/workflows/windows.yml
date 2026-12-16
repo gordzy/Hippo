@@ -11,6 +11,10 @@ jobs:
   build:
     needs: [mod, oneconfig]
     runs-on: windows-latest
+    permissions:
+      contents: read
+      # Lets the job prove to Hippo's update server that it's this repo's build (no stored secret)
+      id-token: write
     timeout-minutes: 90
     # Fat LTO with one codegen unit runs the runner out of memory while linking the app.
     # Thin LTO fits and makes the launcher noticeably smaller, at the cost of a slower build.
@@ -74,3 +78,34 @@ jobs:
           name: HippoClient-windows
           path: target/release/*-setup.exe
           if-no-files-found: error
+      - name: Publish the update for Hippo's auto-updater
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          server=https://hippo.gordzyy.workers.dev
+          setup=$(ls target/release/*-setup.exe | head -n1)
+          version=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
+          name="Hippo-${version}-setup.exe"
+          size=$(stat -c %s "$setup")
+          sha=$(sha256sum "$setup" | cut -d' ' -f1)
+          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=hippo-updates" | jq -r .value)
+          auth="Authorization: Bearer $token"
+          id=$(curl -fsS -X POST -H "$auth" "$server/update/begin?file=$name")
+          split -b 50m -d -a 3 "$setup" part_
+          parts=""
+          n=0
+          for f in part_*; do
+            n=$((n + 1))
+            part=$(curl -fsS -X PUT -H "$auth" --data-binary @"$f" "$server/update/part?file=$name&id=$id&n=$n")
+            parts="${parts:+$parts,}$part"
+          done
+          parts="[$parts]"
+          curl -fsS -X POST -H "$auth" -H "Content-Type: application/json" --data "$parts" "$server/update/finish?file=$name&id=$id"
+          echo
+          notes=$(git log -1 --pretty=%s)
+          jq -n --arg v "$version" --arg f "$name" --arg s "$sha" --argjson z "$size" --arg n "$notes" \
+            '{version:$v,file:$f,sha256:$s,size:$z,notes:$n}' > manifest.json
+          curl -fsS -X POST -H "$auth" -H "Content-Type: application/json" --data @manifest.json "$server/update/publish"
+          echo

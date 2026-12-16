@@ -65,6 +65,7 @@ cargo-packager-updater = "=0.2.3"
 rfd.workspace = true
 rsa.workspace = true
 reqwest.workspace = true
+sha2.workspace = true
 async_zip.workspace = true
 url.workspace = true
 

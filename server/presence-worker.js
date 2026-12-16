@@ -71,6 +71,13 @@ export default {
       const use = url.pathname.match(/^\/gallery\/use\/([0-9a-z]+)$/);
       if (use && request.method === "POST") return await galleryUse(request, use[1], env);
       if (url.pathname === "/gallery/admin" && request.method === "POST") return await galleryAdmin(request, env);
+      if (url.pathname === "/update/latest.json" && request.method === "GET") return await updateManifest(env);
+      const setup = url.pathname.match(/^\/update\/([A-Za-z0-9._-]+\.exe)$/);
+      if (setup && request.method === "GET") return await updateFile(setup[1], env);
+      if (url.pathname === "/update/begin" && request.method === "POST") return await updateBegin(request, url, env);
+      if (url.pathname === "/update/part" && request.method === "PUT") return await updatePart(request, url, env);
+      if (url.pathname === "/update/finish" && request.method === "POST") return await updateFinish(request, url, env);
+      if (url.pathname === "/update/publish" && request.method === "POST") return await updatePublish(request, env);
       return text("Hippo Client presence", 404);
     } catch (e) {
       return text("server error: " + e.message, 500);
@@ -421,6 +428,132 @@ async function spendUpload(id, env) {
     "INSERT INTO bg_uploads (id, day, count) VALUES (?1, ?2, 1) ON CONFLICT(id, day) DO UPDATE SET count = count + 1 RETURNING count",
   ).bind(id, day).first();
   return (row?.count ?? 1) <= DAILY_BG_UPLOADS;
+}
+
+// ---- Launcher updates ----
+// Hippo installers are published by the Windows build on GitHub Actions. It proves who it is
+// with a GitHub OIDC token (no stored secret): only gordzy/Hippo on main can publish.
+// Installers are bigger than one request allows, so they go up in parts (R2 multipart).
+// Only the newest two installers are kept.
+
+const SETUP_NAME = /^[A-Za-z0-9._-]+\.exe$/;
+const OIDC_ISSUER = "https://token.actions.githubusercontent.com";
+const OIDC_AUDIENCE = "hippo-updates";
+const OIDC_REPO = "gordzy/Hippo";
+let jwksCache = null;
+
+async function updateManifest(env) {
+  const object = await env.CAPES.get("updates/latest.json");
+  if (!object) return text("no update published", 404);
+  return new Response(object.body, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+}
+
+async function updateFile(name, env) {
+  const object = await env.CAPES.get("updates/" + name);
+  if (!object) return text("no such installer", 404);
+  return new Response(object.body, {
+    headers: { "Content-Type": "application/octet-stream", "Content-Length": String(object.size), "Cache-Control": "public, max-age=86400" },
+  });
+}
+
+async function updateBegin(request, url, env) {
+  if (!(await fromGithub(request))) return text("not allowed", 401);
+  const name = url.searchParams.get("file") || "";
+  if (!SETUP_NAME.test(name)) return text("bad file name", 400);
+  const upload = await env.CAPES.createMultipartUpload("updates/" + name);
+  return text(upload.uploadId);
+}
+
+async function updatePart(request, url, env) {
+  if (!(await fromGithub(request))) return text("not allowed", 401);
+  const name = url.searchParams.get("file") || "";
+  const n = Number(url.searchParams.get("n"));
+  if (!SETUP_NAME.test(name) || !Number.isInteger(n) || n < 1 || n > 1000) return text("bad part", 400);
+  const upload = env.CAPES.resumeMultipartUpload("updates/" + name, url.searchParams.get("id") || "");
+  const part = await upload.uploadPart(n, request.body);
+  return new Response(JSON.stringify(part), { headers: { "Content-Type": "application/json" } });
+}
+
+async function updateFinish(request, url, env) {
+  if (!(await fromGithub(request))) return text("not allowed", 401);
+  const name = url.searchParams.get("file") || "";
+  if (!SETUP_NAME.test(name)) return text("bad file name", 400);
+  const upload = env.CAPES.resumeMultipartUpload("updates/" + name, url.searchParams.get("id") || "");
+  const object = await upload.complete(await request.json());
+  return text(String(object.size));
+}
+
+async function updatePublish(request, env) {
+  if (!(await fromGithub(request))) return text("not allowed", 401);
+  const manifest = await request.json();
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(String(manifest.version || ""))) return text("bad version", 400);
+  if (!SETUP_NAME.test(String(manifest.file || ""))) return text("bad file name", 400);
+  if (!/^[0-9a-f]{64}$/.test(String(manifest.sha256 || ""))) return text("bad sha256", 400);
+  const head = await env.CAPES.head("updates/" + manifest.file);
+  if (!head || head.size !== Number(manifest.size)) return text("installer missing or wrong size", 400);
+  let previous = null;
+  const old = await env.CAPES.get("updates/latest.json");
+  if (old) {
+    try {
+      previous = (await old.json()).file;
+    } catch (e) {
+      previous = null;
+    }
+  }
+  const clean = {
+    version: manifest.version,
+    file: manifest.file,
+    sha256: manifest.sha256,
+    size: head.size,
+    notes: String(manifest.notes || "").slice(0, 2000),
+    published: Date.now(),
+  };
+  await env.CAPES.put("updates/latest.json", JSON.stringify(clean), { httpMetadata: { contentType: "application/json" } });
+  const keep = new Set(["updates/latest.json", "updates/" + clean.file]);
+  if (previous) keep.add("updates/" + previous);
+  const listed = await env.CAPES.list({ prefix: "updates/" });
+  for (const object of listed.objects) {
+    if (!keep.has(object.key)) await env.CAPES.delete(object.key);
+  }
+  return text("published " + clean.version);
+}
+
+async function fromGithub(request) {
+  const auth = request.headers.get("Authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  let header;
+  let claims;
+  try {
+    header = JSON.parse(new TextDecoder().decode(fromB64Url(parts[0])));
+    claims = JSON.parse(new TextDecoder().decode(fromB64Url(parts[1])));
+  } catch (e) {
+    return false;
+  }
+  if (header.alg !== "RS256") return false;
+  const now = Date.now() / 1000;
+  if (claims.iss !== OIDC_ISSUER || claims.aud !== OIDC_AUDIENCE) return false;
+  if (claims.repository !== OIDC_REPO || claims.ref !== "refs/heads/main") return false;
+  if (!(claims.exp > now) || !(claims.nbf === undefined || claims.nbf <= now + 60)) return false;
+  const jwk = (await githubKeys()).find((k) => k.kid === header.kid);
+  if (!jwk) return false;
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  return await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, fromB64Url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+}
+
+async function githubKeys() {
+  if (jwksCache && jwksCache.until > Date.now()) return jwksCache.keys;
+  const response = await fetch(OIDC_ISSUER + "/.well-known/jwks", { headers: { "User-Agent": "HippoClient" } });
+  if (!response.ok) throw new Error("github keys " + response.status);
+  const keys = (await response.json()).keys || [];
+  jwksCache = { keys, until: Date.now() + 3600000 };
+  return keys;
+}
+
+function fromB64Url(text) {
+  const b64 = text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4);
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
 function cleanTitle(raw) {

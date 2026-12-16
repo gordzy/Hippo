@@ -76,7 +76,173 @@ async fn run_simulated_update() -> anyhow::Result<()> {
     Ok(())
 }
 
+// ---- Hippo's own update feed ----
+// The Windows build publishes each installer and a small latest.json to Hippo's server.
+// The launcher checks it at start and every few hours, asks before installing, checks the
+// download's SHA-256, then runs the installer unattended; the installer restarts Hippo.
+
+const HIPPO_UPDATE_SERVER: &str = "https://hippo.gordzyy.workers.dev/update";
+const HIPPO_RECHECK: std::time::Duration = std::time::Duration::from_secs(4 * 60 * 60);
+static HIPPO_OFFERED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static HIPPO_LOOP: std::sync::Once = std::sync::Once::new();
+
+#[derive(serde::Deserialize, Clone)]
+struct HippoRelease {
+    version: String,
+    file: String,
+    sha256: String,
+    size: u64,
+    #[serde(default)]
+    notes: String,
+}
+
+fn hippo_is_newer(latest: &str, current: &str) -> bool {
+    let parse = |v: &str| cargo_packager_updater::semver::Version::parse(v.trim_start_matches('v')).ok();
+    match (parse(latest), parse(current)) {
+        (Some(l), Some(c)) => l > c,
+        _ => false,
+    }
+}
+
+fn hippo_http() -> anyhow::Result<reqwest::Client> {
+    Ok(crate::launcher::state()?.services.requester.http().clone())
+}
+
+/// Returns true when Hippo's feed handled the check (offered, installed or declined)
+async fn hippo_check(events: &EventBus) -> anyhow::Result<bool> {
+    let response = hippo_http()?
+        .get(format!("{HIPPO_UPDATE_SERVER}/latest.json"))
+        .send()
+        .await?;
+    if !response.status().is_success() {
+        tracing::info!(status = %response.status(), "no Hippo update published");
+        return Ok(false);
+    }
+    let release: HippoRelease = response.json().await?;
+    if !hippo_is_newer(&release.version, env!("CARGO_PKG_VERSION")) {
+        tracing::info!(latest = %release.version, "Hippo Client is up to date");
+        return Ok(true);
+    }
+    {
+        let mut offered = HIPPO_OFFERED.lock().unwrap_or_else(|e| e.into_inner());
+        if offered.as_deref() == Some(release.version.as_str()) {
+            return Ok(true);
+        }
+        *offered = Some(release.version.clone());
+    }
+    tracing::info!(version = %release.version, "Hippo update available");
+
+    let mut prompt = update_prompt(&release.version);
+    if !release.notes.trim().is_empty() {
+        prompt = Prompt::new(
+            t("oneclient.updater.available.title"),
+            format!("{}\n\n{}", tf("oneclient.updater.prompt.body", &[&release.version]), release.notes.trim()),
+        )
+        .option(
+            Choice::primary(UPDATE_CHOICE_INSTALL, t("oneclient.updater.prompt.install")),
+            UpdateAnswer::Install,
+        )
+        .dismiss(t("oneclient.updater.prompt.not_now"));
+    }
+    // Always asks: Hippo never installs an update without the click
+    if events.ask(prompt).await?.is_none() {
+        tracing::info!("user declined Hippo update {}", release.version);
+        return Ok(true);
+    }
+    hippo_download_and_install(release, events.clone()).await?;
+    Ok(true)
+}
+
+async fn hippo_download_and_install(release: HippoRelease, events: EventBus) -> anyhow::Result<()> {
+    use futures_util::StreamExt;
+    use sha2::Digest;
+
+    let progress_id = Uuid::new_v4();
+    let label = tf("oneclient.updater.downloading", &[&release.version]);
+    events.progress(progress_id, &label, 0, release.size);
+
+    let result: anyhow::Result<Vec<u8>> = async {
+        let response = hippo_http()?
+            .get(format!("{HIPPO_UPDATE_SERVER}/{}", release.file))
+            .send()
+            .await?
+            .error_for_status()?;
+        let mut bytes = Vec::with_capacity(release.size as usize);
+        let mut last_sent = 0u64;
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            bytes.extend_from_slice(&chunk?);
+            let now = bytes.len() as u64;
+            if now - last_sent >= PROGRESS_STEP || now >= release.size {
+                last_sent = now;
+                events.progress(progress_id, &label, now, release.size);
+            }
+        }
+        let digest = sha2::Sha256::digest(&bytes);
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        anyhow::ensure!(hex == release.sha256, "the download didn't match its checksum");
+        Ok(bytes)
+    }
+    .await;
+
+    let bytes = match result {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            events.fail_progress(progress_id, t("oneclient.updater.failed.title"), err.to_string());
+            return Err(err);
+        }
+    };
+    events.finish_progress(
+        progress_id,
+        t("oneclient.updater.finished.title"),
+        tf("oneclient.updater.finished.body", &[&release.version]),
+    );
+    hippo_run_installer(bytes)
+}
+
+#[cfg(windows)]
+fn hippo_run_installer(bytes: Vec<u8>) -> anyhow::Result<()> {
+    let temp = std::env::temp_dir();
+    remove_leftover_installers(&temp);
+    let installer = temp.join(format!("{INSTALLER_PREFIX}{}.exe", Uuid::new_v4()));
+    // /P: passive (progress bar, no questions), /R: start Hippo again afterwards, /NS: no new shortcuts
+    let args = ["/P".to_string(), "/R".to_string(), "/NS".to_string()];
+    let started = std::fs::write(&installer, &bytes)
+        .map_err(anyhow::Error::from)
+        .and_then(|()| shell_execute(&installer, &command_line(&args)));
+    if let Err(err) = started {
+        let _ = std::fs::remove_file(&installer);
+        return Err(err.context("installer failed to start"));
+    }
+    oneclient_cli::ipc::send(oneclient_cli::ipc::IpcCommand::Quit);
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn hippo_run_installer(_bytes: Vec<u8>) -> anyhow::Result<()> {
+    anyhow::bail!("automatic updates are only available on Windows")
+}
+
+fn spawn_hippo_recheck(events: EventBus) {
+    HIPPO_LOOP.call_once(|| {
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(HIPPO_RECHECK).await;
+                if let Err(err) = hippo_check(&events).await {
+                    tracing::warn!("Hippo update check failed: {err:#}");
+                }
+            }
+        });
+    });
+}
+
 async fn run_check(auto_install: bool, events: EventBus) -> anyhow::Result<()> {
+    spawn_hippo_recheck(events.clone());
+    match hippo_check(&events).await {
+        Ok(true) => return Ok(()),
+        Ok(false) => {}
+        Err(err) => tracing::warn!("Hippo update check failed: {err:#}"),
+    }
     // `check_update` performs a blocking HTTP request so offload it to a thread pool
     let Some(update) = tokio::task::spawn_blocking(check_for_update).await?? else {
         tracing::info!("no update available");
@@ -284,6 +450,15 @@ fn install(update: &Update, bytes: Vec<u8>) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hippo_versions_compare_numerically() {
+        assert!(hippo_is_newer("1.0.12", "1.0.11"));
+        assert!(hippo_is_newer("1.0.10", "1.0.9"));
+        assert!(!hippo_is_newer("1.0.11", "1.0.11"));
+        assert!(!hippo_is_newer("1.0.9", "1.0.10"));
+        assert!(!hippo_is_newer("garbage", "1.0.10"));
+    }
 
     #[cfg(windows)]
     #[test]
