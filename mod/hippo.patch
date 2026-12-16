@@ -3069,15 +3069,16 @@ index 0000000..93dbc20
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..a8110e9
+index 0000000..3fdcf62
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,298 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableIntStateOf
 +import androidx.compose.runtime.mutableStateListOf
++import androidx.compose.runtime.mutableStateMapOf
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.setValue
 +import androidx.compose.runtime.snapshots.Snapshot
@@ -3142,6 +3143,13 @@ index 0000000..a8110e9
 +
 +    private var loaded = false
 +
++    /** "Sharp pixels" chosen for a background (by id); missing = follow what was found when it was added */
++    private val sharp = mutableStateMapOf<String, Boolean>()
++    private val pixelArtFound = ConcurrentHashMap<String, Boolean>()
++
++    /** Packs being brought up to date (pixel art found) right now; they play once that's done */
++    private val upgrading = ConcurrentHashMap.newKeySet<String>()
++
 +    private var stopRegistered = false
 +
 +    fun load() {
@@ -3160,8 +3168,10 @@ index 0000000..a8110e9
 +            val json = gson.fromJson(settingsFile.readText(), JsonObject::class.java)
 +            json.get("background")?.asString?.let { selected = it }
 +            json.get("style")?.asInt?.let { style = it.coerceIn(0, 5) }
++            json.getAsJsonObject("sharp")?.entrySet()?.forEach { (k, v) -> sharp[k] = v.asBoolean }
 +        }
 +        refreshMine()
++        upgradeOld()
 +        // A built-in that hasn't been turned into frames yet starts now, in the background
 +        runCatching { playable(selected) }
 +    }
@@ -3172,6 +3182,7 @@ index 0000000..a8110e9
 +            val json = JsonObject()
 +            json.addProperty("background", selected)
 +            json.addProperty("style", style)
++            json.add("sharp", JsonObject().apply { sharp.forEach { (k, v) -> addProperty(k, v) } })
 +            settingsFile.writeText(gson.toJson(json))
 +        }
 +    }
@@ -3192,6 +3203,47 @@ index 0000000..a8110e9
 +    }
 +
 +    fun styleName(value: Int = style): String = if (value == 0) "Hippo" else "Test $value"
++
++    /** Sharp pixels for this background: your choice, or on when it was found to be pixel art */
++    fun sharpPixels(id: String = selected): Boolean = sharp[id] ?: pixelArtOf(id)
++
++    fun sharpOverride(id: String = selected): Boolean? = sharp[id]
++
++    fun setSharpPixels(id: String, on: Boolean) {
++        sharp[id] = on
++        save()
++    }
++
++    private fun pixelArtOf(id: String): Boolean {
++        val file = playable(id) ?: return false
++        val key = file.path + ":" + file.lastModified()
++        return pixelArtFound.getOrPut(key) { runCatching { HippoFramePack.open(file).pixelArt }.getOrDefault(false) }
++    }
++
++    /** Backgrounds added before pixel art was found get checked once, in the background, before they play */
++    private fun upgradeOld() {
++        val files = (mineDir.listFiles { f -> f.name.endsWith(".hbg") }.orEmpty() + HippoGallery.files()).filter {
++            runCatching { HippoFramePack.open(it).version < HippoFramePack.VERSION }.getOrDefault(false)
++        }
++        if (files.isEmpty()) return
++        files.forEach { upgrading.add(it.path) }
++        Thread({
++            for (file in files) {
++                try {
++                    if (HippoFramePack.upgrade(file)) stills.keys.removeIf { file.nameWithoutExtension in it }
++                } catch (e: Throwable) {
++                    LOGGER.warn("Couldn't update background {}", file.name, e)
++                } finally {
++                    upgrading.remove(file.path)
++                }
++            }
++            refreshMine()
++            Snapshot.withMutableSnapshot { ready++ }
++        }, "Hippo Client background update").apply {
++            isDaemon = true
++            priority = Thread.MIN_PRIORITY
++        }.start()
++    }
 +
 +    fun refreshMine() {
 +        val found = mineDir.listFiles { f -> f.name.endsWith(".hbg") }.orEmpty().sortedByDescending { it.lastModified() }.map { file ->
@@ -3218,8 +3270,8 @@ index 0000000..a8110e9
 +    /** The background's frame file, or null while it is being prepared (which then starts) */
 +    fun playable(id: String): File? {
 +        when {
-+            id.startsWith("mine:") -> return File(mineDir, id.removePrefix("mine:") + ".hbg").takeIf { it.isFile }
-+            id.startsWith("gallery:") -> return HippoGallery.file(id.removePrefix("gallery:")).takeIf { it.isFile }
++            id.startsWith("mine:") -> return File(mineDir, id.removePrefix("mine:") + ".hbg").takeIf { it.isFile && it.path !in upgrading }
++            id.startsWith("gallery:") -> return HippoGallery.file(id.removePrefix("gallery:")).takeIf { it.isFile && it.path !in upgrading }
 +            id.startsWith("builtin:") -> {
 +                val name = id.removePrefix("builtin:")
 +                val builtin = BUILTINS.firstOrNull { it.id == name } ?: return null
@@ -3321,10 +3373,10 @@ index 0000000..a8110e9
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt
 new file mode 100644
-index 0000000..0f0988c
+index 0000000..29228fa
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt
-@@ -0,0 +1,300 @@
+@@ -0,0 +1,452 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import org.jcodec.api.FrameGrab
@@ -3347,22 +3399,26 @@ index 0000000..0f0988c
 + * screen and a long video costs one frame of memory.
 + *
 + * Layout: "HBGP", version, pixel art (0/1), width, height, milliseconds per frame, frame count,
-+ * then each frame as a length and its JPEG bytes.
++ * then each frame as a length and its image bytes.
++ *
++ * Version 2: pixel art is found when the file is added and kept at its own pixel size, lossless
++ * (PNG), so it can be drawn with sharp pixels. Version 1 packs are upgraded once (see [upgrade]).
 + */
 +object HippoFramePack {
 +    private const val MAX_W = 2560
 +    private const val MAX_H = 1440
 +    private const val MIN_FRAME_MS = 33L
 +    private const val MAX_SECONDS = 60L
++    const val VERSION = 2
 +
-+    class Header(val pixelArt: Boolean, val width: Int, val height: Int, val frameMs: Long, val offsets: LongArray)
++    class Header(val version: Int, val pixelArt: Boolean, val width: Int, val height: Int, val frameMs: Long, val offsets: LongArray)
 +
 +    /** Reads where each frame starts, without reading the frames */
 +    fun open(file: File): Header {
 +        RandomAccessFile(file, "r").use { raf ->
 +            val magic = ByteArray(4).also { raf.readFully(it) }
 +            if (String(magic) != "HBGP") error("not a Hippo background")
-+            raf.readByte()
++            val version = raf.readByte().toInt()
 +            val pixelArt = raf.readByte().toInt() == 1
 +            val w = raf.readInt()
 +            val h = raf.readInt()
@@ -3376,7 +3432,7 @@ index 0000000..0f0988c
 +                if (size <= 0) error("background file looks damaged")
 +                raf.seek(raf.filePointer + size)
 +            }
-+            return Header(pixelArt, w, h, frameMs, offsets)
++            return Header(version, pixelArt, w, h, frameMs, offsets)
 +        }
 +    }
 +
@@ -3396,7 +3452,7 @@ index 0000000..0f0988c
 +
 +    // ---- Making one ----
 +
-+    private class Writer(val out: File, val pixelArt: Boolean) : AutoCloseable {
++    private class Writer(val out: File, var pixelArt: Boolean = false) : AutoCloseable {
 +        private val part = File(out.path + ".part")
 +        private val data = DataOutputStream(FileOutputStream(part).buffered())
 +        private var count = 0
@@ -3407,8 +3463,8 @@ index 0000000..0f0988c
 +
 +        init {
 +            data.write("HBGP".toByteArray())
-+            data.writeByte(1)
-+            data.writeByte(if (pixelArt) 1 else 0)
++            data.writeByte(VERSION)
++            data.writeByte(0)
 +            data.writeInt(0); data.writeInt(0); data.writeInt(0); data.writeInt(0)
 +        }
 +
@@ -3416,7 +3472,8 @@ index 0000000..0f0988c
 +            frameMs = ms
 +            w = image.width
 +            h = image.height
-+            val bytes = jpeg(image)
++            // Pixel art keeps every pixel exactly; anything else is a high-quality JPEG
++            val bytes = if (pixelArt) png(image) else jpeg(image)
 +            last = bytes
 +            data.writeInt(bytes.size)
 +            data.write(bytes)
@@ -3440,7 +3497,8 @@ index 0000000..0f0988c
 +                error("nothing to play in that file")
 +            }
 +            RandomAccessFile(part, "rw").use { raf ->
-+                raf.seek(6)
++                raf.seek(5)
++                raf.writeByte(if (pixelArt) 1 else 0)
 +                raf.writeInt(w); raf.writeInt(h); raf.writeInt(frameMs.toInt()); raf.writeInt(count)
 +            }
 +            out.delete()
@@ -3457,14 +3515,14 @@ index 0000000..0f0988c
 +            name.endsWith(".mp4") || name.endsWith(".mov") || name.endsWith(".m4v") -> convertVideo(source, out, pixelArtHint)
 +            else -> {
 +                val image = ImageIO.read(source) ?: error("That file isn't a picture Hippo can read.")
-+                val pixelArt = pixelArtHint ?: (image.width <= 640)
-+                Writer(out, pixelArt).use { it.frame(fit(image, pixelArt), 1000L) }
++                val grid = if (pixelArtHint == false) null else detectGrid(image)
++                val pixelArt = grid != null || (pixelArtHint ?: (image.width <= 640))
++                Writer(out, pixelArt).use { it.frame(shrink(image, grid, pixelArt), 1000L) }
 +            }
 +        }
 +    }
 +
 +    private fun convertVideo(source: File, out: File, pixelArtHint: Boolean?) {
-+        val pixelArt = pixelArtHint ?: false
 +        NIOUtils.readableChannel(source).use { channel ->
 +            val grab = try {
 +                FrameGrab.createFrameGrab(channel)
@@ -3473,7 +3531,11 @@ index 0000000..0f0988c
 +            }
 +            // The first frame waits for the second, which tells the video's frame rate
 +            val first = grab.nativeFrameWithMetadata ?: error("That video has no frames Hippo can read.")
-+            val firstImage = fit(AWTUtil.toBufferedImage(first.picture), pixelArt)
++            val firstSource = AWTUtil.toBufferedImage(first.picture)
++            // Pixel art (even scaled up and compressed) goes back to its own pixels, found on the first frame
++            val grid = if (pixelArtHint == false) null else detectGrid(firstSource)
++            val pixelArt = grid != null || (pixelArtHint ?: false)
++            val firstImage = shrink(firstSource, grid, pixelArt)
 +            val second = grab.nativeFrameWithMetadata
 +            Writer(out, pixelArt).use { writer ->
 +                if (second == null) {
@@ -3490,7 +3552,7 @@ index 0000000..0f0988c
 +                    val seconds = frame.timestamp
 +                    if (seconds - first.timestamp > MAX_SECONDS) break
 +                    if (seconds + 1e-6 >= next) {
-+                        writer.frame(fit(AWTUtil.toBufferedImage(frame.picture), pixelArt), ms)
++                        writer.frame(shrink(AWTUtil.toBufferedImage(frame.picture), grid, pixelArt), ms)
 +                        next += step
 +                        // A gap in the video holds the picture
 +                        while (next <= seconds + 1e-6) {
@@ -3509,7 +3571,6 @@ index 0000000..0f0988c
 +        ImageIO.createImageInputStream(source).use { input ->
 +            reader.input = input
 +            val count = reader.getNumImages(true)
-+            val pixelArt = pixelArtHint ?: (reader.getWidth(0) <= 640)
 +            val canvas = BufferedImage(reader.getWidth(0), reader.getHeight(0), BufferedImage.TYPE_INT_ARGB)
 +            // GIF timing is in hundredths; keep each frame's own timing by repeating to a 33 ms beat when needed
 +            val delays = (0 until count).map { i ->
@@ -3518,7 +3579,9 @@ index 0000000..0f0988c
 +                (control?.getAttribute("delayTime")?.toIntOrNull() ?: 10).coerceAtLeast(2) * 10L
 +            }
 +            val beat = delays.reduce { a, b -> gcd(a, b) }.coerceAtLeast(MIN_FRAME_MS)
-+            Writer(out, pixelArt).use { writer ->
++            var grid: Grid? = null
++            var pixelArt = false
++            Writer(out).use { writer ->
 +                var total = 0L
 +                for (i in 0 until count) {
 +                    val frame = reader.read(i)
@@ -3527,7 +3590,12 @@ index 0000000..0f0988c
 +                    val x = descriptor?.getAttribute("imageLeftPosition")?.toIntOrNull() ?: 0
 +                    val y = descriptor?.getAttribute("imageTopPosition")?.toIntOrNull() ?: 0
 +                    canvas.createGraphics().apply { drawImage(frame, x, y, null); dispose() }
-+                    writer.frame(fit(canvas, pixelArt), beat)
++                    if (i == 0) {
++                        grid = if (pixelArtHint == false) null else detectGrid(canvas)
++                        pixelArt = grid != null || (pixelArtHint ?: (canvas.width <= 640))
++                        writer.pixelArt = pixelArt
++                    }
++                    writer.frame(shrink(canvas, grid, pixelArt), beat)
 +                    repeat(((delays[i] / beat).toInt() - 1).coerceAtLeast(0)) { writer.repeat() }
 +                    total += delays[i]
 +                    if (total > MAX_SECONDS * 1000) break
@@ -3565,7 +3633,8 @@ index 0000000..0f0988c
 +            return
 +        }
 +        val header = open(source)
-+        val attempts = listOf(0.85f to 1.0, 0.75f to 1.0, 0.75f to 0.75, 0.7f to 0.6, 0.65f to 0.5)
++        // Pixel art is already tiny at its own size; it stays lossless
++        val attempts = if (header.pixelArt) listOf(1f to 1.0) else listOf(0.85f to 1.0, 0.75f to 1.0, 0.75f to 0.75, 0.7f to 0.6, 0.65f to 0.5)
 +        RandomAccessFile(source, "r").use { raf ->
 +            for ((attempt, settings) in attempts.withIndex()) {
 +                val (quality, scale) = settings
@@ -3573,7 +3642,7 @@ index 0000000..0f0988c
 +                val h = maxOf(1, (header.height * scale).toInt())
 +                DataOutputStream(FileOutputStream(out).buffered()).use { d ->
 +                    d.write("HBGP".toByteArray())
-+                    d.writeByte(1)
++                    d.writeByte(VERSION)
 +                    d.writeByte(if (header.pixelArt) 1 else 0)
 +                    d.writeInt(w); d.writeInt(h); d.writeInt(header.frameMs.toInt()); d.writeInt(header.offsets.size)
 +                    var lastSource: ByteArray? = null
@@ -3595,7 +3664,7 @@ index 0000000..0f0988c
 +                                }
 +                                image = small
 +                            }
-+                            jpeg(image, quality)
++                            if (header.pixelArt) png(image) else jpeg(image, quality)
 +                        }
 +                        lastSource = src
 +                        lastOut = bytes
@@ -3609,6 +3678,141 @@ index 0000000..0f0988c
 +        }
 +        out.delete()
 +        error("That background is too big to share, even compressed. Try a shorter clip.")
++    }
++
++    // ---- Pixel art ----
++
++    /** Where each of the artwork's own pixels sits in a scaled-up picture (the centre of each block) */
++    class Grid(val xs: IntArray, val ys: IntArray)
++
++    /** Fits a frame, or for pixel art picks out one sample per block: back to its own pixels, exactly */
++    private fun shrink(image: BufferedImage, grid: Grid?, pixelArt: Boolean): BufferedImage {
++        if (grid == null) return fit(image, pixelArt)
++        val w = image.width
++        val px = image.getRGB(0, 0, w, image.height, null, 0, w)
++        val out = BufferedImage(grid.xs.size, grid.ys.size, BufferedImage.TYPE_INT_RGB)
++        val row = IntArray(grid.xs.size)
++        for (j in grid.ys.indices) {
++            val base = grid.ys[j] * w
++            for (i in grid.xs.indices) row[i] = px[base + grid.xs[i]]
++            out.setRGB(0, j, row.size, 1, row, 0, row.size)
++        }
++        return out
++    }
++
++    private fun far(a: Int, b: Int): Boolean {
++        val d = kotlin.math.abs((a shr 16 and 255) - (b shr 16 and 255)) +
++            kotlin.math.abs((a shr 8 and 255) - (b shr 8 and 255)) +
++            kotlin.math.abs((a and 255) - (b and 255))
++        return d > 48
++    }
++
++    /**
++     * Finds pixel art that was scaled up (by a whole or uneven amount, nearest neighbour), even after
++     * compression: the picture only changes on a regular grid of block edges. Returns null for photos,
++     * video and art already at its own size.
++     */
++    fun detectGrid(image: BufferedImage): Grid? = runCatching {
++        val w = image.width
++        val h = image.height
++        if (w < 128 || h < 128) return null
++        val px = image.getRGB(0, 0, w, h, null, 0, w)
++        val sampleRows = (0 until 200).map { (it * (h - 1) / 199) }.distinct()
++        val sampleCols = (0 until 200).map { (it * (w - 1) / 199) }.distinct()
++        val colEdges = IntArray(w)
++        for (y in sampleRows) { val b = y * w; for (x in 1 until w) if (far(px[b + x], px[b + x - 1])) colEdges[x]++ }
++        val rowEdges = IntArray(h)
++        for (x in sampleCols) for (y in 1 until h) if (far(px[y * w + x], px[(y - 1) * w + x])) rowEdges[y]++
++        val xs = centres(colEdges, w, sampleRows.size) ?: return null
++        val ys = centres(rowEdges, h, sampleCols.size) ?: return null
++        if (xs.size < 64 || ys.size < 36) return null
++        // Check: inside each block the picture really is one colour
++        val sx = w.toDouble() / xs.size
++        val sy = h.toDouble() / ys.size
++        val rnd = java.util.Random(1)
++        var checked = 0
++        var wrong = 0
++        repeat(3000) {
++            val i = rnd.nextInt(xs.size)
++            val j = rnd.nextInt(ys.size)
++            val c = px[ys[j] * w + xs[i]]
++            val x0 = kotlin.math.ceil(i * sx).toInt().coerceIn(0, w - 1)
++            val x1 = (kotlin.math.floor((i + 1) * sx).toInt() - 1).coerceIn(x0, w - 1)
++            val y0 = kotlin.math.ceil(j * sy).toInt().coerceIn(0, h - 1)
++            val y1 = (kotlin.math.floor((j + 1) * sy).toInt() - 1).coerceIn(y0, h - 1)
++            for ((x, y) in listOf(x0 to y0, x1 to y1, x0 to y1, x1 to y0)) {
++                checked++
++                if (far(px[y * w + x], c)) wrong++
++            }
++        }
++        if (wrong > checked * 0.12) null else Grid(xs, ys)
++    }.getOrNull()
++
++    /** The centre of each block along one side, from where the picture changes; null if there's no regular grid */
++    private fun centres(edges: IntArray, len: Int, samples: Int): IntArray? {
++        val min = maxOf(2, samples / 50)
++        val bounds = ArrayList<Int>()
++        for (i in 1 until len) {
++            val c = edges[i]
++            // Strongest edge among its neighbours (compression ringing sits right next to real edges)
++            if (c >= min && c >= edges[i - 1] && (i + 1 >= len || c > edges[i + 1])) bounds.add(i)
++        }
++        if (bounds.size < 16) return null
++        val gaps = (1 until bounds.size).map { bounds[it] - bounds[it - 1] }
++        val base = gaps.sorted()[gaps.size / 5]
++        if (base < 2) return null
++        val unit = gaps.filter { it <= base * 1.5 }.average()
++        if (unit < 2.0) return null
++        val regular = gaps.count { g ->
++            val m = Math.round(g / unit).coerceAtLeast(1L)
++            kotlin.math.abs(g - m * unit) <= 1.0 + 0.1 * m
++        }
++        if (regular < gaps.size * 0.85) return null
++        val n = Math.round(len / unit).toInt().coerceAtLeast(1)
++        val step = len.toDouble() / n
++        return IntArray(n) { ((it + 0.5) * step).toInt().coerceIn(0, len - 1) }
++    }
++
++    /**
++     * Brings a version 1 pack (made before pixel art was found) up to date: pixel art goes back to its
++     * own pixels, lossless; anything else is only marked as checked. Returns true if anything changed.
++     */
++    fun upgrade(file: File): Boolean {
++        val header = open(file)
++        if (header.version >= VERSION) return false
++        val fresh = File(file.path + ".new")
++        var rewritten = false
++        RandomAccessFile(file, "r").use { raf ->
++            val grid = if (header.pixelArt) null else readFrame(raf, header.offsets[0])?.let { detectGrid(it) }
++            if (grid != null) {
++                Writer(fresh, true).use { writer ->
++                    var lastSource: ByteArray? = null
++                    for (offset in header.offsets) {
++                        val src = readBytes(raf, offset)
++                        if (lastSource != null && src.contentEquals(lastSource)) {
++                            writer.repeat()
++                        } else {
++                            val image = ImageIO.read(src.inputStream()) ?: error("That background looks damaged.")
++                            writer.frame(shrink(image, grid, true), header.frameMs)
++                        }
++                        lastSource = src
++                    }
++                }
++                rewritten = true
++            }
++        }
++        if (rewritten) {
++            file.delete()
++            if (!fresh.renameTo(file)) error("couldn't save the background")
++        } else {
++            RandomAccessFile(file, "rw").use { it.seek(4); it.writeByte(VERSION) }
++        }
++        return rewritten
++    }
++
++    private fun png(image: BufferedImage): ByteArray = ByteArrayOutputStream().use {
++        ImageIO.write(image, "png", it)
++        it.toByteArray()
 +    }
 +
 +    private fun jpeg(image: BufferedImage, quality: Float = 0.93f): ByteArray = ByteArrayOutputStream().use { bytes ->
@@ -3627,10 +3831,10 @@ index 0000000..0f0988c
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt
 new file mode 100644
-index 0000000..a6cf9ad
+index 0000000..c1028c4
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,224 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -3694,6 +3898,9 @@ index 0000000..a6cf9ad
 +
 +    fun file(id: String): File = File(root, "$id.hbg")
 +
++    /** Every downloaded gallery background */
++    fun files(): List<File> = root.listFiles { f -> f.name.endsWith(".hbg") && !f.name.endsWith(".share.hbg") }.orEmpty().toList()
++
 +    fun show(which: Int) {
 +        tab = which
 +        refresh()
@@ -3755,6 +3962,8 @@ index 0000000..a6cf9ad
 +                    error("That background isn't available any more.")
 +                }
 +                if (!part.renameTo(target)) error("Couldn't save that background.")
++                // Older uploads: find pixel art so it plays with sharp pixels
++                runCatching { HippoFramePack.upgrade(target) }
 +                File(root, "${item.id}.txt").writeText(item.title)
 +            }
 +            HippoBackgrounds.select("gallery:${item.id}")
@@ -3852,10 +4061,10 @@ index 0000000..a6cf9ad
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt
 new file mode 100644
-index 0000000..e5e0987
+index 0000000..244cbbf
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,243 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -3903,6 +4112,7 @@ index 0000000..e5e0987
 +        val ready = AtomicReference<Frame?>(null)
 +        @Volatile var count = 1
 +        @Volatile var frameMs = 100L
++        @Volatile var pixelArt = false
 +        private val started = System.nanoTime()
 +
 +        /** The frame that should be on screen now */
@@ -3914,6 +4124,7 @@ index 0000000..e5e0987
 +        override fun run() {
 +            val header = runCatching { HippoFramePack.open(file) }.onFailure { LOGGER.warn("Couldn't open background {}", file, it) }.getOrNull() ?: return
 +            frameMs = header.frameMs
++            pixelArt = header.pixelArt
 +            count = header.offsets.size
 +            var decoded = -1
 +            RandomAccessFile(file, "r").use { raf ->
@@ -3961,6 +4172,11 @@ index 0000000..e5e0987
 +    private var decoder: Decoder? = null
 +    private var image: NativeImage? = null
 +    private var texture: DynamicTexture? = null
++    private var filterSharp: Boolean? = null
++
++    /** The "Sharp pixels" choice for the background on screen; null follows what was found when it was added */
++    @Volatile
++    var sharpOverride: Boolean? = null
 +
 +    /** Which prepared background to play, or null for none. Called from the menu. */
 +    fun use(next: File?) {
@@ -4017,7 +4233,16 @@ index 0000000..e5e0987
 +        if (!showing) return
 +        val tw = img.width
 +        val th = img.height
-+        val scale = maxOf(guiWidth.toFloat() / tw, guiHeight.toFloat() / th)
++        val sharp = sharpOverride ?: d.pixelArt
++        if (filterSharp != sharp) texture?.let { if (setFilter(it, sharp)) filterSharp = sharp }
++        var scale = maxOf(guiWidth.toFloat() / tw, guiHeight.toFloat() / th)
++        if (sharp) {
++            // Every art pixel the same size on screen: round up to whole screen pixels when that only crops a little
++            val guiScale = runCatching { (Minecraft.getInstance().window.guiScale as Number).toFloat() }.getOrDefault(1f).coerceAtLeast(1f)
++            val screenScale = scale * guiScale
++            val whole = kotlin.math.ceil(screenScale - 0.001f)
++            if (whole >= 1f && whole / screenScale <= 1.25f) scale = whole / guiScale
++        }
 +        val x = (guiWidth - tw * scale) / 2f
 +        val y = (guiHeight - th * scale) / 2f
 +        //? if >= 1.21.8 {
@@ -4039,10 +4264,48 @@ index 0000000..e5e0987
 +            Minecraft.getInstance().textureManager.register(ID, dynamic)
 +            image = img
 +            texture = dynamic
++            filterSharp = null
 +        }
 +        val bytes = frame.width.toLong() * frame.height * 4
 +        MemoryUtil.memCopy(MemoryUtil.memAddress(frame.pixels), (img as NativeImagePixelsAccessor).`hippo$getPixels`(), bytes)
 +        texture?.upload()
++    }
++
++    /**
++     * Sharp (nearest) or smooth (linear) scaling for the background texture. The texture API moved
++     * between versions, so this looks it up: a sampler from the game's sampler cache, or the older setFilter.
++     */
++    private fun setFilter(texture: DynamicTexture, sharp: Boolean): Boolean = runCatching {
++        val modeClass = listOf("com.mojang.blaze3d.textures.FilterMode", "com.mojang.renderpearl.api.textures.FilterMode")
++            .firstNotNullOfOrNull { runCatching { Class.forName(it) }.getOrNull() }
++        if (modeClass != null) {
++            val mode = modeClass.enumConstants.first { (it as Enum<*>).name == if (sharp) "NEAREST" else "LINEAR" }
++            val renderSystem = Class.forName("com.mojang.blaze3d.systems.RenderSystem")
++            val cache = renderSystem.getMethod("getSamplerCache").invoke(null)
++            val sampler = listOf("getClampToEdge", "getRepeat").firstNotNullOfOrNull { name ->
++                runCatching { cache.javaClass.getMethod(name, modeClass).invoke(cache, mode) }.getOrNull()
++            }
++            if (sampler != null) {
++                var c: Class<*>? = texture.javaClass
++                while (c != null) {
++                    val field = c.declaredFields.firstOrNull {
++                        !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type != Any::class.java &&
++                            it.type.simpleName.contains("Sampler") && it.type.isInstance(sampler)
++                    }
++                    if (field != null) {
++                        field.isAccessible = true
++                        field.set(texture, sampler)
++                        return@runCatching true
++                    }
++                    c = c.superclass
++                }
++            }
++        }
++        texture.javaClass.getMethod("setFilter", Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).invoke(texture, !sharp, false)
++        true
++    }.getOrElse {
++        LOGGER.debug("Couldn't set the background's scaling", it)
++        true // don't keep trying every frame
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt b/src/main/kotlin/org/polyfrost/polyplus/client/cosmetics/CapeResolver.kt
@@ -5203,7 +5466,7 @@ index e940642..5d22f7d 100644
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..23a8ed5 100644
+index e30762d..3af1640 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -1,7 +1,14 @@
@@ -5625,7 +5888,7 @@ index e30762d..23a8ed5 100644
      }
  }
  
-@@ -895,3 +931,483 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
+@@ -895,3 +931,494 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
      else runCatching { PolyBitmap.decode(Base64.getDecoder().decode(icon))!!.asComposeImageBitmap() }.getOrNull()
  }
  *///?}
@@ -5640,6 +5903,8 @@ index e30762d..23a8ed5 100644
 +    val file = remember(id, ready) { HippoBackgrounds.playable(id) }
 +    // The game draws the frames itself (full quality, see HippoVideoBackground); this only hands it the file
 +    LaunchedEffect(file) { org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.use(file) }
++    val sharpChoice = HippoBackgrounds.sharpOverride(id)
++    LaunchedEffect(sharpChoice, file) { org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.sharpOverride = sharpChoice }
 +    // Keeps playing in Singleplayer, Multiplayer and the other menus; it stops once a world loads
 +    // (HippoBackgrounds' tick), so coming back to the title screen doesn't restart the animation
 +    if (org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.showing) return
@@ -5741,7 +6006,16 @@ index e30762d..23a8ed5 100644
 +                    }
 +                }
 +            }
-+            McButton("Done", onClose, Modifier.width(160.dp))
++            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
++                McButton("Done", onClose, Modifier.width(160.dp))
++                val id = HippoBackgrounds.selected
++                if (id != HippoBackgrounds.PANORAMA) {
++                    @Suppress("UNUSED_VARIABLE") val ready = HippoBackgrounds.ready
++                    val on = HippoBackgrounds.sharpPixels(id)
++                    // Pixel art found when it was added starts on; this forces it either way for the chosen background
++                    McButton(if (on) "Sharp pixels: On" else "Sharp pixels: Off", { HippoBackgrounds.setSharpPixels(id, !on) }, Modifier.width(220.dp))
++                }
++            }
 +        }
 +    }
 +}
