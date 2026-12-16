@@ -513,10 +513,10 @@ index 0000000..3a56d36
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
 new file mode 100644
-index 0000000..d7f2744
+index 0000000..061ae17
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
-@@ -0,0 +1,384 @@
+@@ -0,0 +1,426 @@
 +package org.polyfrost.polyplus.client
 +
 +import androidx.compose.runtime.getValue
@@ -720,10 +720,24 @@ index 0000000..d7f2744
 +    private fun upload(source: HippoCapeFile.Source, crop: HippoCapeFile.Crop?, template: Boolean, start: Int, end: Int) {
 +        background("cape upload") {
 +            tell("Getting your cape ready...")
++            uploadProgress = 0f
++            savedStatus = "Getting your cape ready..."
++            try {
++                uploadCape(source, crop, template, start, end)
++            } finally {
++                uploadProgress = null
++            }
++        }
++    }
++
++    private fun uploadCape(source: HippoCapeFile.Source, crop: HippoCapeFile.Crop?, template: Boolean, start: Int, end: Int) {
++        run {
 +            val bytes = HippoCapeFile.encode(source, crop, template, start, end)
++            uploadProgress = 0.3f
 +            if (bytes.size > HippoCapeFile.MAX_BYTES) {
 +                tellError("That cape is still over 20 MB. Try a shorter clip.")
-+                return@background
++                savedStatus = "That cape is still over 20 MB. Try a shorter clip."
++                return
 +            }
 +            val frames = HippoCapeFile.read(bytes)
 +            val result = signedPost(
@@ -734,13 +748,18 @@ index 0000000..d7f2744
 +                    "X-Frames" to frames.frames.size.toString(),
 +                    "X-Frame-Ms" to frames.frameMs.toString(),
 +                ),
-+            )
++            ) { done ->
++                uploadProgress = 0.3f + 0.7f * done
++                savedStatus = "Uploading your cape... ${(done * 100).toInt()}%"
++            }
 +            if (result.statusCode() == 200) {
 +                val mb = "%.1f".format(bytes.size / 1048576.0)
++                savedStatus = "Your cape is up ($mb MB)."
 +                tell("Your cape is up ($mb MB). Other Hippo players will see it within a minute.")
 +                HippoPresence.refreshSoon()
 +                refreshSaved()
 +            } else {
++                savedStatus = "Couldn't upload: " + result.body().ifBlank { "the server said ${result.statusCode()}" }
 +                tellError(result.body())
 +            }
 +        }
@@ -756,6 +775,9 @@ index 0000000..d7f2744
 +    var pickerOpen by androidx.compose.runtime.mutableStateOf(false)
 +    val saved = androidx.compose.runtime.mutableStateListOf<Saved>()
 +    var savedStatus by androidx.compose.runtime.mutableStateOf<String?>(null)
++
++    /** How far a cape upload has got, 0 to 1; null when nothing is uploading */
++    var uploadProgress by androidx.compose.runtime.mutableStateOf<Float?>(null)
 +    private val mineDir: File by lazy { FabricLoader.getInstance().configDir.resolve("hippo/capes/mine").toFile().also { it.mkdirs() } }
 +
 +    fun openPicker() {
@@ -846,7 +868,7 @@ index 0000000..d7f2744
 +     * Signs a request with the account's Mojang-issued chat key. The server checks Mojang's
 +     * signature on the key, then this signature over the path, the time and the body.
 +     */
-+    internal fun signedPost(path: String, body: ByteArray, headers: Map<String, String>): HttpResponse<String> {
++    internal fun signedPost(path: String, body: ByteArray, headers: Map<String, String>, onProgress: ((Float) -> Unit)? = null): HttpResponse<String> {
 +        val minecraft = Minecraft.getInstance()
 +        val id: UUID = minecraft.user.profileId ?: error("Sign in to a Microsoft account to use Hippo capes.")
 +        val pair = runCatching { minecraft.profileKeyPairManager.prepareKeyPair().get(30, TimeUnit.SECONDS).orElse(null) }.getOrNull()
@@ -867,7 +889,27 @@ index 0000000..d7f2744
 +            .header("X-Time", time.toString())
 +            .header("X-Sig", b64.encodeToString(signer.sign()))
 +        headers.forEach { (k, v) -> builder.header(k, v) }
-+        return http.send(builder.POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofString())
++        val publisher = if (onProgress == null) {
++            HttpRequest.BodyPublishers.ofByteArray(body)
++        } else {
++            // Sent in 64 KB pieces so the upload can report how far along it is
++            val chunk = 64 * 1024
++            val pieces = Iterable {
++                object : Iterator<ByteArray> {
++                    var sent = 0
++                    override fun hasNext() = sent < body.size
++                    override fun next(): ByteArray {
++                        val end = minOf(body.size, sent + chunk)
++                        val piece = body.copyOfRange(sent, end)
++                        sent = end
++                        onProgress(sent.toFloat() / body.size.coerceAtLeast(1))
++                        return piece
++                    }
++                }
++            }
++            HttpRequest.BodyPublishers.fromPublisher(HttpRequest.BodyPublishers.ofByteArrays(pieces), body.size.toLong())
++        }
++        return http.send(builder.POST(publisher).build(), HttpResponse.BodyHandlers.ofString())
 +    }
 +
 +    private fun pickFile(): String? = MemoryStack.stackPush().use { stack ->
@@ -1512,10 +1554,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..279632e 100644
+index 2f844b9..bbf4c44 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,526 @@
+@@ -1,354 +1,535 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -2022,6 +2064,15 @@ index 2f844b9..279632e 100644
 +        runCatching { org.polyfrost.oneconfig.internal.OneConfigConfig.INSTANCE?.save() }
 +        runCatching { org.polyfrost.oneconfig.internal.ThemeConfig.INSTANCE?.save() }
 +        runCatching { org.polyfrost.design.ui.theme.PolyTheme.overrideLogo("assets/polyplus/brand/hippoclient.svg") }
++
++        // Once: performance stats off for everyone (they'd go to Polyfrost); players can turn them back on
++        val statsMarker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-perf-stats-off-1")
++        if (!java.nio.file.Files.exists(statsMarker)) {
++            PolyPlusConfig.performanceTelemetry = false
++            runCatching { PolyPlusConfig.save() }
++            java.nio.file.Files.createDirectories(statsMarker.parent)
++            java.nio.file.Files.writeString(statsMarker, "")
++        }
 +
 +        // Once: Hippo's lavender accent (the launcher's), replacing the green earlier versions set
 +        val accentMarker = net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("hippo-accent-lavender-1")
@@ -3576,10 +3627,10 @@ index 0000000..0f0988c
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt
 new file mode 100644
-index 0000000..940eb8a
+index 0000000..a6cf9ad
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,219 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -3627,6 +3678,9 @@ index 0000000..940eb8a
 +
 +    /** Progress or the result of sharing one of your backgrounds, kept apart from the list's own message */
 +    var shareStatus by mutableStateOf<String?>(null)
++
++    /** How far sharing has got, 0 to 1 (first half squeezing, second half uploading); null when idle */
++    var shareProgress by mutableStateOf<Float?>(null)
 +        private set
 +    var loading by mutableStateOf(false)
 +        private set
@@ -3714,10 +3768,14 @@ index 0000000..940eb8a
 +    fun share(item: HippoBackgrounds.Mine) {
 +        background("gallery upload") {
 +            shareStatus = "Getting ${item.title} ready to share..."
++            shareProgress = 0f
 +            // The server takes up to 60 MB; your own copy stays full quality, the shared copy is squeezed to fit
 +            val shared = File(item.file.parentFile, "${item.id}.share.hbg")
 +            try {
-+                HippoFramePack.compact(item.file, shared, SHARE_MAX_BYTES) { percent -> shareStatus = "Getting ${item.title} ready to share... $percent%" }
++                HippoFramePack.compact(item.file, shared, SHARE_MAX_BYTES) { percent ->
++                    shareStatus = "Getting ${item.title} ready to share... $percent%"
++                    shareProgress = 0.5f * percent / 100f
++                }
 +                val thumb = thumbnail(item.file)
 +                val bytes = shared.readBytes()
 +                shareStatus = "Uploading ${item.title} (${"%.1f".format(bytes.size / 1048576.0)} MB)..."
@@ -3729,7 +3787,10 @@ index 0000000..940eb8a
 +                        "Content-Type" to "application/octet-stream",
 +                        "X-Title" to URLEncoder.encode(item.title.take(40), Charsets.UTF_8).replace("+", "%20"),
 +                    ),
-+                )
++                ) { done ->
++                    shareProgress = 0.5f + 0.5f * done
++                    shareStatus = "Uploading ${item.title}... ${(done * 100).toInt()}%"
++                }
 +                if (response.statusCode() == 200) {
 +                    shareStatus = "Shared! It's in New."
 +                    tab = 0
@@ -3743,6 +3804,7 @@ index 0000000..940eb8a
 +                LOGGER.warn("Hippo gallery upload failed", e)
 +                shareStatus = "Couldn't share: " + (e.message ?: e.javaClass.simpleName)
 +            } finally {
++                shareProgress = null
 +                shared.delete()
 +            }
 +        }
@@ -5141,7 +5203,7 @@ index e940642..5d22f7d 100644
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..b2b7898 100644
+index e30762d..23a8ed5 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -1,7 +1,14 @@
@@ -5563,7 +5625,7 @@ index e30762d..b2b7898 100644
      }
  }
  
-@@ -895,3 +931,473 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
+@@ -895,3 +931,483 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
      else runCatching { PolyBitmap.decode(Base64.getDecoder().decode(icon))!!.asComposeImageBitmap() }.getOrNull()
  }
  *///?}
@@ -5642,6 +5704,7 @@ index e30762d..b2b7898 100644
 +                        HippoBackgrounds.status?.let { Text(it, color = Color(0xFFFFFF55), style = label) }
 +                    }
 +                    HippoGallery.shareStatus?.let { Text(it, color = HIPPO_ACCENT, style = label) }
++                    HippoGallery.shareProgress?.let { HippoProgressBar(it, Modifier.width(420.dp)) }
 +                    if (HippoBackgrounds.mine.isEmpty()) {
 +                        Text("Add a picture, GIF or video (up to 100 MB). It stays on this PC.", color = Color(0xFF8A8A8A), style = label)
 +                    } else {
@@ -5778,6 +5841,7 @@ index e30762d..b2b7898 100644
 +                McButton("Wear no cape", { capes.remove() }, Modifier.width(190.dp))
 +                capes.savedStatus?.let { Text(it, color = Color(0xFFB0B0B0), style = label) }
 +            }
++            capes.uploadProgress?.let { HippoProgressBar(it, Modifier.width(420.dp)) }
 +            // Six to a row, newest first
 +            capes.saved.chunked(6).forEach { row ->
 +                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -6035,6 +6099,14 @@ index e30762d..b2b7898 100644
 +        // The arrow appears straight away, no animation, like a classic game menu
 +        Box(Modifier.width(30.dp)) { if (hovered) OutlinedText(">", Color(0xFFFFFF55), style) }
 +        OutlinedText(label, if (hovered) Color(0xFFFFFF55) else Color.White, style)
++    }
++}
++
++/** A thin lavender bar that fills from 0 to 1 */
++@Composable
++internal fun HippoProgressBar(value: Float, modifier: Modifier = Modifier) {
++    Box(modifier.height(4.dp).background(Color(0x33FFFFFF))) {
++        Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).height(4.dp).background(HIPPO_ACCENT))
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusOnboardingScreen.kt

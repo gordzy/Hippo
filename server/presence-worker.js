@@ -336,6 +336,10 @@ async function galleryUpload(request, env) {
   const file = body.subarray(4 + thumbLength);
   if (file.length > MAX_BG_BYTES) return text("background too big (60 MB max once compressed)", 413);
   if (!BG_MAGIC.every((b, i) => file[i] === b)) return text("not a Hippo background file", 415);
+  if (file.length < 22) return text("not a Hippo background file", 415);
+  const header = new DataView(file.buffer, file.byteOffset, 22);
+  // Header: magic, version, pixel art, width, height, then ms per frame and frame count
+  if (header.getInt32(14) * header.getInt32(18) > 61000) return text("backgrounds can be at most 60 seconds long", 413);
   if (!(await spendUpload(id, env))) return text("you can share 5 backgrounds a day, try again tomorrow", 429);
 
   await prune(env);
