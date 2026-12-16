@@ -3069,10 +3069,10 @@ index 0000000..93dbc20
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..e02adad
+index 0000000..3ecb1a4
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,295 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -3129,6 +3129,10 @@ index 0000000..e02adad
 +
 +    /** What's being prepared right now, shown in the picker */
 +    var status by mutableStateOf<String?>(null)
++        private set
++
++    /** How far an import has got (0..1), for the picker's progress bar; null when nothing is importing */
++    var importProgress by mutableStateOf<Float?>(null)
 +        private set
 +
 +    private var loaded = false
@@ -3190,8 +3194,8 @@ index 0000000..e02adad
 +    }
 +
 +
-+    /** Sharp pixels for this background: your choice, or on when it was found to be pixel art */
-+    fun sharpPixels(id: String = selected): Boolean = sharp[id] ?: pixelArtOf(id)
++    /** Sharp pixels for this background: your choice, or on by default (crisp, and no zoom) */
++    fun sharpPixels(id: String = selected): Boolean = sharp[id] ?: true
 +
 +    fun sharpOverride(id: String = selected): Boolean? = sharp[id]
 +
@@ -3332,19 +3336,26 @@ index 0000000..e02adad
 +                    return@Thread
 +                }
 +                status = "Adding ${source.name}..."
++                importProgress = 0f
 +                val id = System.currentTimeMillis().toString()
 +                mineDir.mkdirs()
 +                val out = File(mineDir, "$id.hbg")
-+                HippoFramePack.convert(source, out)
++                HippoFramePack.convert(source, out) { p ->
++                    importProgress = p
++                    status = "Adding ${source.name}... ${(p * 100).toInt()}%"
++                }
 +                File(mineDir, "$id.txt").writeText(source.nameWithoutExtension)
 +                refreshMine()
 +                select("mine:$id")
 +                status = null
++                importProgress = null
 +            } catch (e: IllegalStateException) {
 +                status = e.message
++                importProgress = null
 +            } catch (e: Throwable) {
 +                LOGGER.warn("Couldn't add a background", e)
 +                status = "Couldn't add that file."
++                importProgress = null
 +            }
 +        }, "Hippo Client background import").apply { isDaemon = true }.start()
 +    }
@@ -3359,10 +3370,10 @@ index 0000000..e02adad
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt
 new file mode 100644
-index 0000000..29228fa
+index 0000000..705e910
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt
-@@ -0,0 +1,452 @@
+@@ -0,0 +1,461 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import org.jcodec.api.FrameGrab
@@ -3394,6 +3405,10 @@ index 0000000..29228fa
 +    private const val MAX_W = 2560
 +    private const val MAX_H = 1440
 +    private const val MIN_FRAME_MS = 33L
++
++    /** Backgrounds are sampled at most this often (~18 fps): plenty for a looping scene, and about half
++     *  the frames of 30 fps, so imports are quicker and packs smaller. A slower source keeps its own rate. */
++    private const val CAPTURE_FRAME_MS = 55L
 +    private const val MAX_SECONDS = 60L
 +    const val VERSION = 2
 +
@@ -3492,23 +3507,24 @@ index 0000000..29228fa
 +        }
 +    }
 +
-+    /** Turns a picture, GIF or video into a background, one frame at a time */
-+    fun convert(source: File, out: File, pixelArtHint: Boolean? = null) {
++    /** Turns a picture, GIF or video into a background, one frame at a time. [progress] runs 0..1 while it works. */
++    fun convert(source: File, out: File, pixelArtHint: Boolean? = null, progress: ((Float) -> Unit)? = null) {
 +        out.parentFile?.mkdirs()
 +        val name = source.name.lowercase()
 +        when {
-+            name.endsWith(".gif") -> convertGif(source, out, pixelArtHint)
-+            name.endsWith(".mp4") || name.endsWith(".mov") || name.endsWith(".m4v") -> convertVideo(source, out, pixelArtHint)
++            name.endsWith(".gif") -> convertGif(source, out, pixelArtHint, progress)
++            name.endsWith(".mp4") || name.endsWith(".mov") || name.endsWith(".m4v") -> convertVideo(source, out, pixelArtHint, progress)
 +            else -> {
 +                val image = ImageIO.read(source) ?: error("That file isn't a picture Hippo can read.")
 +                val grid = if (pixelArtHint == false) null else detectGrid(image)
 +                val pixelArt = grid != null || (pixelArtHint ?: (image.width <= 640))
 +                Writer(out, pixelArt).use { it.frame(shrink(image, grid, pixelArt), 1000L) }
++                progress?.invoke(1f)
 +            }
 +        }
 +    }
 +
-+    private fun convertVideo(source: File, out: File, pixelArtHint: Boolean?) {
++    private fun convertVideo(source: File, out: File, pixelArtHint: Boolean?, progress: ((Float) -> Unit)? = null) {
 +        NIOUtils.readableChannel(source).use { channel ->
 +            val grab = try {
 +                FrameGrab.createFrameGrab(channel)
@@ -3528,8 +3544,8 @@ index 0000000..29228fa
 +                    writer.frame(firstImage, 1000L)
 +                    return
 +                }
-+                // Its own rate, up to 30 frames a second
-+                val step = maxOf(MIN_FRAME_MS / 1000.0, second.timestamp - first.timestamp)
++                // Its own rate, sampled at most ~18 frames a second
++                val step = maxOf(CAPTURE_FRAME_MS / 1000.0, second.timestamp - first.timestamp)
 +                val ms = (step * 1000).toLong()
 +                writer.frame(firstImage, ms)
 +                var next = first.timestamp + step
@@ -3545,14 +3561,16 @@ index 0000000..29228fa
 +                            writer.repeat()
 +                            next += step
 +                        }
++                        progress?.invoke((((seconds - first.timestamp) / MAX_SECONDS).toFloat()).coerceIn(0f, 0.99f))
 +                    }
 +                    frame = grab.nativeFrameWithMetadata
 +                }
 +            }
 +        }
++        progress?.invoke(1f)
 +    }
 +
-+    private fun convertGif(source: File, out: File, pixelArtHint: Boolean?) {
++    private fun convertGif(source: File, out: File, pixelArtHint: Boolean?, progress: ((Float) -> Unit)? = null) {
 +        val reader = ImageIO.getImageReadersByFormatName("gif").next()
 +        ImageIO.createImageInputStream(source).use { input ->
 +            reader.input = input
@@ -3584,11 +3602,13 @@ index 0000000..29228fa
 +                    writer.frame(shrink(canvas, grid, pixelArt), beat)
 +                    repeat(((delays[i] / beat).toInt() - 1).coerceAtLeast(0)) { writer.repeat() }
 +                    total += delays[i]
++                    progress?.invoke(((i + 1).toFloat() / count).coerceIn(0f, 1f))
 +                    if (total > MAX_SECONDS * 1000) break
 +                }
 +            }
 +        }
 +        reader.dispose()
++        progress?.invoke(1f)
 +    }
 +
 +    private fun gcd(a: Long, b: Long): Long = if (b == 0L) a else gcd(b, a % b)
@@ -4047,10 +4067,10 @@ index 0000000..c1028c4
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt
 new file mode 100644
-index 0000000..244cbbf
+index 0000000..99cd29a
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,238 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -4219,16 +4239,11 @@ index 0000000..244cbbf
 +        if (!showing) return
 +        val tw = img.width
 +        val th = img.height
-+        val sharp = sharpOverride ?: d.pixelArt
++        // Sharp (nearest) by default; the only effect is the texture filter — the image is always
++        // drawn at the exact cover-fit scale, so it never zooms or crops more than it has to.
++        val sharp = sharpOverride ?: true
 +        if (filterSharp != sharp) texture?.let { if (setFilter(it, sharp)) filterSharp = sharp }
-+        var scale = maxOf(guiWidth.toFloat() / tw, guiHeight.toFloat() / th)
-+        if (sharp) {
-+            // Every art pixel the same size on screen: round up to whole screen pixels when that only crops a little
-+            val guiScale = runCatching { (Minecraft.getInstance().window.guiScale as Number).toFloat() }.getOrDefault(1f).coerceAtLeast(1f)
-+            val screenScale = scale * guiScale
-+            val whole = kotlin.math.ceil(screenScale - 0.001f)
-+            if (whole >= 1f && whole / screenScale <= 1.25f) scale = whole / guiScale
-+        }
++        val scale = maxOf(guiWidth.toFloat() / tw, guiHeight.toFloat() / th)
 +        val x = (guiWidth - tw * scale) / 2f
 +        val y = (guiHeight - th * scale) / 2f
 +        //? if >= 1.21.8 {
@@ -5452,7 +5467,7 @@ index e940642..5d22f7d 100644
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..82d03a3 100644
+index e30762d..b65436c 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -1,7 +1,14 @@
@@ -5851,7 +5866,7 @@ index e30762d..82d03a3 100644
      }
  }
  
-@@ -895,3 +920,293 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
+@@ -895,3 +920,294 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
      else runCatching { PolyBitmap.decode(Base64.getDecoder().decode(icon))!!.asComposeImageBitmap() }.getOrNull()
  }
  *///?}
@@ -5931,6 +5946,7 @@ index e30762d..82d03a3 100644
 +                        McButton("+ Import", { HippoBackgrounds.importFromFile() }, Modifier.width(150.dp))
 +                        HippoBackgrounds.status?.let { Text(it, color = Color(0xFFFFFF55), style = label) }
 +                    }
++                    HippoBackgrounds.importProgress?.let { HippoProgressBar(it, Modifier.width(420.dp)) }
 +                    HippoGallery.shareStatus?.let { Text(it, color = HIPPO_ACCENT, style = label) }
 +                    HippoGallery.shareProgress?.let { HippoProgressBar(it, Modifier.width(420.dp)) }
 +                    if (HippoBackgrounds.mine.isEmpty()) {
