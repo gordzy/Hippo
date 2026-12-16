@@ -3069,7 +3069,7 @@ index 0000000..93dbc20
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..3fdcf62
+index 0000000..74cb1eb
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 @@ -0,0 +1,298 @@
@@ -3222,7 +3222,7 @@ index 0000000..3fdcf62
 +
 +    /** Backgrounds added before pixel art was found get checked once, in the background, before they play */
 +    private fun upgradeOld() {
-+        val files = (mineDir.listFiles { f -> f.name.endsWith(".hbg") }.orEmpty() + HippoGallery.files()).filter {
++        val files = (mineDir.listFiles { f -> f.name.endsWith(".hbg") }.orEmpty().toList() + HippoGallery.files()).filter {
 +            runCatching { HippoFramePack.open(it).version < HippoFramePack.VERSION }.getOrDefault(false)
 +        }
 +        if (files.isEmpty()) return
