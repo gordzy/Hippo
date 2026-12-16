@@ -3069,10 +3069,10 @@ index 0000000..93dbc20
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..c7980e1
+index 0000000..e02adad
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,284 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -3106,19 +3106,13 @@ index 0000000..c7980e1
 +    private val gson = Gson()
 +
 +    const val PANORAMA = "panorama"
-+    const val DEFAULT = "builtin:blossom-city"
++    const val DEFAULT = PANORAMA
 +    const val MAX_IMPORT_BYTES = 100L * 1024 * 1024
 +
 +    class Builtin(val id: String, val title: String, val credit: String, val pixelArt: Boolean)
 +
-+    val BUILTINS = listOf(
-+        Builtin("blossom-city", "Blossom City", "Cherry blossom city with train. Artist unknown.", false),
-+        Builtin("sunset-village", "Sunset Village", "Sunset village with windmill. Artist unknown.", true),
-+        Builtin("lake-forest", "Lake Forest", "Summer lake forest, via moewalls.com. Artist unknown.", false),
-+    )
-+
-+    const val CREDITS = "Built-in backgrounds were provided as free to use. Artists unknown; Lake Forest via moewalls.com. " +
-+        "If you made one of these, tell us and we'll credit you or take it down."
++    /** Hippo no longer ships its own backgrounds; the panorama is the default */
++    val BUILTINS = emptyList<Builtin>()
 +
 +    class Mine(val id: String, val title: String, val file: File)
 +
@@ -3165,6 +3159,15 @@ index 0000000..c7980e1
 +            json.get("background")?.asString?.let { selected = it }
 +            json.getAsJsonObject("sharp")?.entrySet()?.forEach { (k, v) -> sharp[k] = v.asBoolean }
 +        }
++        // The old built-in backgrounds are gone: fall back to the panorama and free their converted frames
++        if (selected.startsWith("builtin:")) {
++            selected = PANORAMA
++            save()
++        }
++        Thread({ runCatching { cacheDir.deleteRecursively() } }, "Hippo Client old backgrounds cleanup").apply {
++            isDaemon = true
++            priority = Thread.MIN_PRIORITY
++        }.start()
 +        refreshMine()
 +        upgradeOld()
 +        // A built-in that hasn't been turned into frames yet starts now, in the background
@@ -5449,7 +5452,7 @@ index e940642..5d22f7d 100644
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..c1d0bb5 100644
+index e30762d..82d03a3 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -1,7 +1,14 @@
@@ -5848,7 +5851,7 @@ index e30762d..c1d0bb5 100644
      }
  }
  
-@@ -895,3 +920,294 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
+@@ -895,3 +920,293 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
      else runCatching { PolyBitmap.decode(Base64.getDecoder().decode(icon))!!.asComposeImageBitmap() }.getOrNull()
  }
  *///?}
@@ -5909,7 +5912,7 @@ index e30762d..c1d0bb5 100644
 +                    Modifier.weight(1f).fillMaxHeight().verticalScroll(scroll).padding(end = 10.dp),
 +                    verticalArrangement = Arrangement.spacedBy(14.dp),
 +                ) {
-+                    Text("Built-in", color = Color(0xFFB0B0B0), style = label)
++                    Text("Minecraft", color = Color(0xFFB0B0B0), style = label)
 +                    androidx.compose.foundation.layout.FlowRow(
 +                        horizontalArrangement = Arrangement.spacedBy(12.dp),
 +                        verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -5951,7 +5954,6 @@ index e30762d..c1d0bb5 100644
 +                        }
 +                    }
 +                    GallerySection(label)
-+                    Text(HippoBackgrounds.CREDITS, color = Color(0xFF8A8A8A), style = PolyTheme.current.typography.label)
 +                }
 +                // Scrollbar
 +                Box(Modifier.width(6.dp).fillMaxHeight().background(Color(0x22FFFFFF))) {
