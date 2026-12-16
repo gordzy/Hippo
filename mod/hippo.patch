@@ -3069,10 +3069,10 @@ index 0000000..93dbc20
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..74cb1eb
+index 0000000..c7980e1
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,281 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -3098,7 +3098,7 @@ index 0000000..74cb1eb
 +import javax.imageio.ImageIO
 +
 +/**
-+ * The title screen's background and menu style, and the backgrounds to choose from: the
++ * The title screen's background, and the backgrounds to choose from: the
 + * built-in animations, the Minecraft panorama, and the player's own ("Mine").
 + */
 +object HippoBackgrounds {
@@ -3129,10 +3129,6 @@ index 0000000..74cb1eb
 +
 +    /** Which background is picked: "builtin:<id>", "mine:<id>" or "panorama" */
 +    var selected by mutableStateOf(DEFAULT)
-+        private set
-+
-+    /** 0 is Hippo's title screen; 1 to 5 are the test designs */
-+    var style by mutableIntStateOf(0)
 +        private set
 +
 +    val mine = mutableStateListOf<Mine>()
@@ -3167,7 +3163,6 @@ index 0000000..74cb1eb
 +        runCatching {
 +            val json = gson.fromJson(settingsFile.readText(), JsonObject::class.java)
 +            json.get("background")?.asString?.let { selected = it }
-+            json.get("style")?.asInt?.let { style = it.coerceIn(0, 5) }
 +            json.getAsJsonObject("sharp")?.entrySet()?.forEach { (k, v) -> sharp[k] = v.asBoolean }
 +        }
 +        refreshMine()
@@ -3181,7 +3176,6 @@ index 0000000..74cb1eb
 +            settingsFile.parentFile.mkdirs()
 +            val json = JsonObject()
 +            json.addProperty("background", selected)
-+            json.addProperty("style", style)
 +            json.add("sharp", JsonObject().apply { sharp.forEach { (k, v) -> addProperty(k, v) } })
 +            settingsFile.writeText(gson.toJson(json))
 +        }
@@ -3192,17 +3186,6 @@ index 0000000..74cb1eb
 +        save()
 +    }
 +
-+    fun nextStyle() {
-+        style = (style + 1) % 6
-+        save()
-+    }
-+
-+    fun chooseStyle(value: Int) {
-+        style = value.coerceIn(0, 5)
-+        save()
-+    }
-+
-+    fun styleName(value: Int = style): String = if (value == 0) "Hippo" else "Test $value"
 +
 +    /** Sharp pixels for this background: your choice, or on when it was found to be pixel art */
 +    fun sharpPixels(id: String = selected): Boolean = sharp[id] ?: pixelArtOf(id)
@@ -5466,7 +5449,7 @@ index e940642..5d22f7d 100644
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..3af1640 100644
+index e30762d..c1d0bb5 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -1,7 +1,14 @@
@@ -5560,21 +5543,7 @@ index e30762d..3af1640 100644
                  val safeScale = usableScale(scale)
                  val innerWidth = maxWidth.value / safeScale
                  val innerHeight = maxHeight.value / safeScale
-@@ -390,33 +421,38 @@ private fun MainMenu(
-                             .align(Alignment.Center)
-                             .requiredSize(BASE_WIDTH.dp, BASE_HEIGHT.dp),
-                     ) {
--                        CenterColumn(
--                            Modifier.align(Alignment.BottomCenter).padding(bottom = COLUMN_INSET.dp),
--                            actions,
--                        )
-+                        if (HippoBackgrounds.style == 0) {
-+                            CenterColumn(
-+                                Modifier.align(Alignment.BottomCenter).padding(bottom = COLUMN_INSET.dp),
-+                                actions,
-+                            )
-+                        }
-                     }
+@@ -398,25 +429,25 @@ private fun MainMenu(
                      val sideTop = ((innerHeight - BASE_HEIGHT) / 2f + COLUMN_INSET).coerceAtLeast(0f).dp
                      val swapped = PolyPlusMainMenuConfig.swapMainMenuSideColumns
                      val quickplaySide = if (swapped) Alignment.TopEnd else Alignment.TopStart
@@ -5589,13 +5558,10 @@ index e30762d..3af1640 100644
 -                        if (!PolyPlusMainMenuConfig.hideMainMenuQuickplay) {
 -                            LeftColumn(Modifier, quickplay, pingTick, actions)
 -                        }
-+                    if (HippoBackgrounds.style != 0) HippoMenuTest(HippoBackgrounds.style, Modifier.fillMaxSize(), actions)
-+                    // Hippo: no quickplay or featured servers. Each menu style puts the player on its own side
-+                    val playerSide = hippoPlayerSide(HippoBackgrounds.style)?.let { side ->
-+                        if (swapped) (if (side == Alignment.TopStart) Alignment.TopEnd else Alignment.TopStart) else side
-                     }
--                    RightColumn(
-+                    if (playerSide != null) RightColumn(
+-                    }
++                    // Hippo: no quickplay or featured servers; the player stands on the left (right when swapped)
++                    val playerSide = if (swapped) Alignment.TopEnd else Alignment.TopStart
+                     RightColumn(
                          Modifier
 -                            .align(previewSide)
 +                            .align(playerSide)
@@ -5617,18 +5583,12 @@ index e30762d..3af1640 100644
                      WindowControls(
                          Modifier.align(Alignment.TopEnd).padding(horizontal = edgeX(16f), vertical = edgeY(16f)),
                          actions,
-@@ -430,9 +466,18 @@ private fun MainMenu(
+@@ -430,9 +461,12 @@ private fun MainMenu(
                          )
                      }
                      if (!PolyPlusMainMenuConfig.hideMainMenuFooter) Footer(Modifier.fillMaxSize(), screen, edgeX, edgeY)
-+                    // Background and menu style, bottom left above the footer
-+                    Row(
-+                        Modifier.align(Alignment.BottomStart).padding(start = edgeX(16f), bottom = edgeY(52f)),
-+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-+                    ) {
-+                        McButton("Background", { themesOpen = true }, Modifier.width(170.dp))
-+                        McButton("Menu: " + HippoBackgrounds.styleName(), { HippoBackgrounds.nextStyle() }, Modifier.width(170.dp))
-+                    }
++                    // Background, bottom left above the footer
++                    McButton("Background", { themesOpen = true }, Modifier.align(Alignment.BottomStart).padding(start = edgeX(16f), bottom = edgeY(52f)).width(170.dp))
                  }
              }
 -            if (accountsOpen) AccountsDialog { accountsOpen = false }
@@ -5637,7 +5597,7 @@ index e30762d..3af1640 100644
          }
      }
  }
-@@ -462,36 +507,50 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
+@@ -462,36 +496,50 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
  
  @Composable
  private fun CenterColumn(modifier: Modifier, actions: MenuActions) {
@@ -5710,7 +5670,7 @@ index e30762d..3af1640 100644
  @Composable
  private fun LeftColumn(
      modifier: Modifier,
-@@ -570,25 +629,16 @@ private fun serverStatusText(server: ServerData): String {
+@@ -570,25 +618,16 @@ private fun serverStatusText(server: ServerData): String {
  }
  
  @Composable
@@ -5741,7 +5701,7 @@ index e30762d..3af1640 100644
      }
  }
  
-@@ -613,14 +663,8 @@ private fun ModIntegrationBar(
+@@ -613,14 +652,8 @@ private fun ModIntegrationBar(
  
  @Composable
  private fun WindowControls(modifier: Modifier, actions: MenuActions) {
@@ -5757,7 +5717,7 @@ index e30762d..3af1640 100644
          MenuIconButton(ASSETS + "x-close.svg", "Quit game", danger = true, onClick = actions.quit)
      }
  }
-@@ -716,13 +760,12 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
+@@ -716,13 +749,12 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
              verticalAlignment = Alignment.CenterVertically,
              horizontalArrangement = Arrangement.spacedBy(8.dp),
          ) {
@@ -5773,7 +5733,7 @@ index e30762d..3af1640 100644
              modifier = Modifier
                  .align(Alignment.BottomEnd)
                  .padding(end = edgeX(24f), bottom = edgeY(18f)),
-@@ -754,21 +797,7 @@ private fun EdgePinnedPill(
+@@ -754,21 +786,7 @@ private fun EdgePinnedPill(
      leading: @Composable () -> Unit,
      trailing: @Composable () -> Unit,
  ) {
@@ -5796,7 +5756,7 @@ index e30762d..3af1640 100644
  }
  
  @Composable
-@@ -805,7 +834,7 @@ private fun ServerRow(
+@@ -805,7 +823,7 @@ private fun ServerRow(
  }
  
  @Composable
@@ -5805,7 +5765,7 @@ index e30762d..3af1640 100644
      AccountSwitch.revision
      val name = playerName()
      val localId = runCatching { Minecraft.getInstance().user.profileId }.getOrNull()
-@@ -813,11 +842,14 @@ private fun AccountPill(onClick: () -> Unit) {
+@@ -813,11 +831,14 @@ private fun AccountPill(onClick: () -> Unit) {
      val hover = rememberHoverState()
      val ink = ButtonDefaults.contentColor(ControlStyle.Secondary)
      val chevronTint by animateColorAsState(if (hover.hovered) ink else MenuMutedIcon, menuFade())
@@ -5821,7 +5781,7 @@ index e30762d..3af1640 100644
          leading = {
              if (localId != null) {
                  PlayerHead(playerId = localId, size = 28.dp, shape = headShape, contentDescription = null)
-@@ -825,15 +857,10 @@ private fun AccountPill(onClick: () -> Unit) {
+@@ -825,15 +846,10 @@ private fun AccountPill(onClick: () -> Unit) {
                  RasterImage(ASSETS + "avatar.png", Modifier.size(28.dp).clip(headShape), contentScale = ContentScale.Crop)
              }
          },
@@ -5838,7 +5798,7 @@ index e30762d..3af1640 100644
  
  @Composable
  private fun MenuIconButton(
-@@ -845,24 +872,33 @@ private fun MenuIconButton(
+@@ -845,24 +861,33 @@ private fun MenuIconButton(
      tooltipPlacement: TooltipPlacement = TooltipPlacement.BelowEnd,
      onClick: () -> Unit = {},
  ) {
@@ -5888,7 +5848,7 @@ index e30762d..3af1640 100644
      }
  }
  
-@@ -895,3 +931,494 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
+@@ -895,3 +920,294 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
      else runCatching { PolyBitmap.decode(Base64.getDecoder().decode(icon))!!.asComposeImageBitmap() }.getOrNull()
  }
  *///?}
@@ -6177,206 +6137,6 @@ index e30762d..3af1640 100644
 +    }
 +}
 +
-+// ---- Hippo: menu tests ----
-+// Five takes on a clean title screen. Each one keeps the background in full view and uses the
-+// same outlined text and BatMod-style buttons, so they read on light and dark backgrounds.
-+
-+/** Which side the player stands on for each menu style, or null when the style hides the player */
-+internal fun hippoPlayerSide(style: Int): Alignment? = when (style) {
-+    0, 1, 3 -> Alignment.TopStart
-+    5 -> Alignment.TopEnd
-+    else -> null
-+}
-+
-+@Composable
-+private fun HippoMenuTest(style: Int, modifier: Modifier, actions: MenuActions) {
-+    when (style) {
-+        1 -> HippoTestBand(modifier, actions)
-+        2 -> HippoTestSidebar(modifier, actions)
-+        3 -> HippoTestWords(modifier, actions)
-+        4 -> HippoTestCard(modifier, actions)
-+        5 -> HippoTestArcade(modifier, actions)
-+    }
-+}
-+
-+@Composable
-+private fun HippoLogo(size: Float, textSize: Float, spacing: Float = 3f) {
-+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-+        OutlinedIcon(ASSETS + "hippo.svg", Color.White, Modifier.size((size * 1.67f).dp, size.dp), outline = 1.5.dp)
-+        Spacer(Modifier.height((size * 0.12f).dp))
-+        OutlinedText(
-+            "HIPPO CLIENT",
-+            Color.White,
-+            PolyTheme.current.typography.body.copy(fontSize = textSize.sp, fontWeight = FontWeight.Bold, letterSpacing = spacing.sp),
-+            outline = 2.dp,
-+        )
-+    }
-+}
-+
-+/** Test 1: one see-through band across the lower third, logo on the left, buttons in a row */
-+@Composable
-+private fun HippoTestBand(modifier: Modifier, actions: MenuActions) {
-+    Box(modifier) {
-+        Row(
-+            Modifier
-+                .align(Alignment.BottomCenter)
-+                .padding(bottom = 150.dp)
-+                .fillMaxWidth()
-+                .background(Color(0x66000000))
-+                .border(1.dp, Color(0x33FFFFFF))
-+                .padding(horizontal = 60.dp, vertical = 22.dp),
-+            verticalAlignment = Alignment.CenterVertically,
-+            horizontalArrangement = Arrangement.spacedBy(14.dp),
-+        ) {
-+            HippoLogo(44f, 18f)
-+            Spacer(Modifier.width(26.dp))
-+            McButton("Singleplayer", actions.singleplayer, Modifier.width(170.dp))
-+            McButton("Multiplayer", actions.multiplayer, Modifier.width(170.dp))
-+            actions.realms?.let { McButton("Realms", it, Modifier.width(120.dp)) }
-+            McButton("Options", actions.settings, Modifier.width(120.dp))
-+            McButton("Mods", actions.mods, Modifier.width(120.dp))
-+            McButton("Quit", actions.quit, Modifier.width(100.dp))
-+        }
-+    }
-+}
-+
-+/** Test 2: a panel down the right edge fading into the background, no player */
-+@Composable
-+private fun HippoTestSidebar(modifier: Modifier, actions: MenuActions) {
-+    Box(modifier.drawBehind {
-+        drawRect(Brush.horizontalGradient(0.45f to Color.Transparent, 0.75f to Color(0x66000000), 1f to Color(0xB0000000)))
-+    }) {
-+        Column(
-+            Modifier.align(Alignment.CenterEnd).padding(end = 90.dp).width(300.dp),
-+            horizontalAlignment = Alignment.CenterHorizontally,
-+            verticalArrangement = Arrangement.spacedBy(10.dp),
-+        ) {
-+            HippoLogo(70f, 26f)
-+            Spacer(Modifier.height(26.dp))
-+            McButton("Singleplayer", actions.singleplayer, Modifier.fillMaxWidth())
-+            McButton("Multiplayer", actions.multiplayer, Modifier.fillMaxWidth())
-+            actions.realms?.let { McButton("Realms", it, Modifier.fillMaxWidth()) }
-+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-+                McButton("Options", actions.settings, Modifier.weight(1f))
-+                McButton("Mods", actions.mods, Modifier.weight(1f))
-+            }
-+            McButton("Quit", actions.quit, Modifier.fillMaxWidth())
-+            McButton("Capes", { org.polyfrost.polyplus.client.HippoCapes.openPicker() }, Modifier.fillMaxWidth())
-+        }
-+    }
-+}
-+
-+/** Test 3: almost nothing. A small logo up top and a line of words along the bottom */
-+@Composable
-+private fun HippoTestWords(modifier: Modifier, actions: MenuActions) {
-+    Box(modifier) {
-+        Box(Modifier.align(Alignment.TopCenter).padding(top = 60.dp)) { HippoLogo(40f, 16f, spacing = 6f) }
-+        Row(
-+            Modifier.align(Alignment.BottomCenter).padding(bottom = 120.dp),
-+            verticalAlignment = Alignment.CenterVertically,
-+            horizontalArrangement = Arrangement.spacedBy(30.dp),
-+        ) {
-+            WordItem("Singleplayer", actions.singleplayer)
-+            WordItem("Multiplayer", actions.multiplayer)
-+            actions.realms?.let { WordItem("Realms", it) }
-+            WordItem("Options", actions.settings)
-+            WordItem("Mods", actions.mods)
-+            WordItem("Quit", actions.quit, muted = true)
-+        }
-+    }
-+}
-+
-+@Composable
-+private fun WordItem(label: String, onClick: () -> Unit, muted: Boolean = false) {
-+    val source = remember { MutableInteractionSource() }
-+    val hovered by source.collectIsHoveredAsState()
-+    val lift by animateFloatAsState(if (hovered) 1f else 0f, tween(140))
-+    val color by animateColorAsState(if (hovered) Color(0xFFFFFF55) else if (muted) Color(0xFFC8C8C8) else Color.White, tween(140))
-+    Column(
-+        Modifier.hoverable(source).clickable(interactionSource = source, indication = null, onClick = onClick),
-+        horizontalAlignment = Alignment.CenterHorizontally,
-+    ) {
-+        OutlinedText(label, color, PolyTheme.current.typography.body.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold), Modifier.offset(y = (-3f * lift).dp))
-+        Spacer(Modifier.height(4.dp))
-+        Box(Modifier.width((60f * lift).dp).height(2.dp).background(Color(0xFFFFFF55)))
-+    }
-+}
-+
-+/** Test 4: one compact card in the middle, two columns of buttons, no player */
-+@Composable
-+private fun HippoTestCard(modifier: Modifier, actions: MenuActions) {
-+    Box(modifier) {
-+        Column(
-+            Modifier
-+                .align(Alignment.Center)
-+                .width(420.dp)
-+                .background(Color(0x80000000))
-+                .border(1.dp, Color(0x40FFFFFF))
-+                .padding(28.dp),
-+            horizontalAlignment = Alignment.CenterHorizontally,
-+            verticalArrangement = Arrangement.spacedBy(10.dp),
-+        ) {
-+            HippoLogo(56f, 22f)
-+            Spacer(Modifier.height(14.dp))
-+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-+                McButton("Singleplayer", actions.singleplayer, Modifier.weight(1f))
-+                McButton("Multiplayer", actions.multiplayer, Modifier.weight(1f))
-+            }
-+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-+                McButton("Options", actions.settings, Modifier.weight(1f))
-+                McButton("Mods", actions.mods, Modifier.weight(1f))
-+            }
-+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-+                actions.realms?.let { McButton("Realms", it, Modifier.weight(1f)) }
-+                McButton("Capes", { org.polyfrost.polyplus.client.HippoCapes.openPicker() }, Modifier.weight(1f))
-+            }
-+            McButton("Quit", actions.quit, Modifier.fillMaxWidth())
-+        }
-+    }
-+}
-+
-+/** Test 5: an old-school game menu. Big stacked title, a list with an arrow that jumps to the hovered line */
-+@Composable
-+private fun HippoTestArcade(modifier: Modifier, actions: MenuActions) {
-+    Box(modifier.drawBehind {
-+        drawRect(Brush.horizontalGradient(0f to Color(0xB0000000), 0.4f to Color(0x55000000), 0.6f to Color.Transparent))
-+    }) {
-+        Column(Modifier.align(Alignment.CenterStart).padding(start = 110.dp)) {
-+            val title = PolyTheme.current.typography.body.copy(fontSize = 54.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
-+            OutlinedIcon(ASSETS + "hippo.svg", Color.White, Modifier.size(100.dp, 60.dp), outline = 2.dp)
-+            Spacer(Modifier.height(8.dp))
-+            OutlinedText("HIPPO", Color.White, title, outline = 2.dp)
-+            OutlinedText("CLIENT", Color(0xFFFFFF55), title, outline = 2.dp)
-+            Spacer(Modifier.height(36.dp))
-+            ArcadeItem("Singleplayer", actions.singleplayer)
-+            ArcadeItem("Multiplayer", actions.multiplayer)
-+            actions.realms?.let { ArcadeItem("Realms", it) }
-+            ArcadeItem("Options", actions.settings)
-+            ArcadeItem("Mods", actions.mods)
-+            ArcadeItem("Quit", actions.quit)
-+        }
-+    }
-+}
-+
-+@Composable
-+private fun ArcadeItem(label: String, onClick: () -> Unit) {
-+    val source = remember { MutableInteractionSource() }
-+    val hovered by source.collectIsHoveredAsState()
-+    val style = PolyTheme.current.typography.body.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold)
-+    Row(
-+        Modifier
-+            .hoverable(source)
-+            .clickable(interactionSource = source, indication = null, onClick = onClick)
-+            .padding(vertical = 5.dp),
-+        verticalAlignment = Alignment.CenterVertically,
-+    ) {
-+        // The arrow appears straight away, no animation, like a classic game menu
-+        Box(Modifier.width(30.dp)) { if (hovered) OutlinedText(">", Color(0xFFFFFF55), style) }
-+        OutlinedText(label, if (hovered) Color(0xFFFFFF55) else Color.White, style)
-+    }
-+}
-+
-+/** A thin lavender bar that fills from 0 to 1 */
 +@Composable
 +internal fun HippoProgressBar(value: Float, modifier: Modifier = Modifier) {
 +    Box(modifier.height(4.dp).background(Color(0x33FFFFFF))) {
