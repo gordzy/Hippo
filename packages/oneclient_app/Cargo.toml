@@ -125,6 +125,7 @@ resources = [
   "resources/hippo-mod.jar",
   "resources/hippo-oneconfig.jar",
   "resources/e4mc.jar",
+  "resources/watermedia.jar",
   # >>> CRT_RESOURCES >>>
   # <<< CRT_RESOURCES <<<
 ]

@@ -62,6 +62,19 @@ jobs:
           file=$(jq -c '.[0].files | (map(select(.primary))[0] // .[0])' e4mc.json)
           curl -fsSL -o packages/oneclient_app/resources/e4mc.jar "$(jq -r .url <<< "$file")"
           echo "$(jq -r .hashes.sha512 <<< "$file")  packages/oneclient_app/resources/e4mc.jar" | sha512sum -c -
+      - name: Ship WATERMeDIA
+        shell: bash
+        run: |
+          query='loaders=%5B%22fabric%22%5D&game_versions=%5B%221.21.11%22%5D'
+          curl -fsSL -A "gordzy/Hippo (https://github.com/gordzy/Hippo)" \
+            "https://api.modrinth.com/v2/project/watermedia/version?$query" > wm.json
+          [ "$(jq length wm.json)" -gt 0 ] || { echo "no WATERMeDIA build for Fabric 1.21.11"; exit 1; }
+          # Prefer 3.0.1 (what the mod compiles against); otherwise the newest compatible build
+          ver=$(jq -c '(map(select(.version_number=="3.0.1"))[0]) // .[0]' wm.json)
+          echo "WATERMeDIA $(jq -r .version_number <<< "$ver")"
+          file=$(jq -c '.files | (map(select(.primary))[0] // .[0])' <<< "$ver")
+          curl -fsSL -o packages/oneclient_app/resources/watermedia.jar "$(jq -r .url <<< "$file")"
+          echo "$(jq -r .hashes.sha512 <<< "$file")  packages/oneclient_app/resources/watermedia.jar" | sha512sum -c -
       - run: cargo build --release -p oneclient_app
       - name: Reuse the packaging tool between builds
         id: packager

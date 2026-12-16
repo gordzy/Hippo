@@ -7,6 +7,8 @@
 //!   OneConfig jar so its menus can be changed directly. Only swapped in when it's actually shipped.
 //! - `e4mc.jar` lets the host share a world opened to LAN through a public address. It is left
 //!   out when the instance already has its own copy, since Fabric refuses two mods with one id.
+//! - `watermedia.jar` (Polyfrost-unrelated, VLC/FFmpeg-backed) plays video backgrounds live. Same
+//!   rule as e4mc: installed only when not already present and Fabric API is there.
 //!
 //! The jars sit in the instance's `hippo` folder rather than its mods folder, so the content sync
 //! never mistakes them for mods added by hand.
@@ -21,6 +23,7 @@ use crate::LauncherResult;
 const HIPPO_MOD: &str = "hippo-mod.jar";
 const HIPPO_ONECONFIG: &str = "hippo-oneconfig.jar";
 const E4MC: &str = "e4mc.jar";
+const WATERMEDIA: &str = "watermedia.jar";
 const MC_VERSION: &str = "1.21.11";
 /// A placeholder ships in the repository so packaging works without the real jar.
 const MIN_JAR_BYTES: u64 = 4096;
@@ -62,7 +65,12 @@ pub(crate) async fn prepare(
     let hippo_mod = shipped(HIPPO_MOD);
     let hippo_oneconfig = shipped(HIPPO_ONECONFIG);
     let e4mc = shipped(E4MC);
+    let watermedia = shipped(WATERMEDIA);
     let plan = plan(mod_files, hippo_mod.is_some(), e4mc.is_some());
+    // WATERMeDIA (video backgrounds) needs Fabric API, and must not double up with a copy the player added
+    let install_watermedia = watermedia.is_some()
+        && mod_files.iter().any(|name| is_fabric_api(name))
+        && !mod_files.iter().any(|name| is_watermedia(name));
     let mut oneconfig_plan = plan_oneconfig(mod_files, hippo_oneconfig.is_some());
     // Only stand in for Polyfrost's OneConfig when ours is at least as new: other mods ask for a
     // minimum version (VanillaHUD needs 1.11.3), and an older one would stop the game starting
@@ -97,6 +105,12 @@ pub(crate) async fn prepare(
         && let Err(err) = copy_in(source, &folder, E4MC).await
     {
         tracing::warn!(%err, "failed to install e4mc");
+    }
+    if install_watermedia
+        && let Some(source) = &watermedia
+        && let Err(err) = copy_in(source, &folder, WATERMEDIA).await
+    {
+        tracing::warn!(%err, "failed to install WATERMeDIA");
     }
     replaced
 }
@@ -246,6 +260,11 @@ fn is_fabric_api(file_name: &str) -> bool {
 fn is_e4mc(file_name: &str) -> bool {
     let name = file_name.to_ascii_lowercase();
     name.starts_with("e4mc") && name.ends_with(".jar")
+}
+
+fn is_watermedia(file_name: &str) -> bool {
+    let name = file_name.to_ascii_lowercase();
+    name.starts_with("watermedia") && name.ends_with(".jar")
 }
 
 #[cfg(test)]

@@ -1,8 +1,18 @@
 diff --git a/build.gradle.kts b/build.gradle.kts
-index 077ba56..af94490 100644
+index 077ba56..56923bf 100644
 --- a/build.gradle.kts
 +++ b/build.gradle.kts
-@@ -452,6 +452,9 @@ dependencies {
+@@ -420,6 +420,9 @@ dependencies {
+     }
+ 
+     compileOnly("maven.modrinth:debugify:26.2.0.0") { isTransitive = false }
++    // WATERMeDIA: VLC/FFmpeg-backed video playback, for instant full-quality video backgrounds.
++    // Shipped as its own mod by the launcher (not bundled here), so this is compile-only.
++    modCompileOnly("maven.modrinth:watermedia:3.0.1") { isTransitive = false }
+ 
+     compileOnly("com.nikoverflow:exploit-preventer-api:1.0.0")
+ 
+@@ -452,6 +455,9 @@ dependencies {
      implementation(include("fr.delthas:javamp3:1.0.1") { isTransitive = false })
  
      implementation(include("com.moulberry:mixinconstraints:1.1.0")!!)
@@ -12,7 +22,7 @@ index 077ba56..af94490 100644
  
      testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
      testImplementation("net.fabricmc:fabric-loader-junit:$fabricLoaderVersion")
-@@ -589,7 +592,7 @@ tasks.withType<ProcessResources>().configureEach {
+@@ -589,7 +595,7 @@ tasks.withType<ProcessResources>().configureEach {
                  "mod_id" to modId,
                  "mod_name" to modName,
                  "mod_version" to modVersion,
@@ -2764,7 +2774,7 @@ index c4fe91d..b326946 100644
  ) {
      @Transient
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusMainMenuConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusMainMenuConfig.kt
-index 01b20df..4ff7740 100644
+index 01b20df..bcc30b1 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusMainMenuConfig.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusMainMenuConfig.kt
 @@ -25,7 +25,7 @@ private const val MAX_CUSTOM_MAIN_MENU_FPS_LIMIT = 260f
@@ -2820,6 +2830,21 @@ index 01b20df..4ff7740 100644
 +    var customPanorama = false
  
      @JvmStatic
+     @Switch(
+@@ -170,6 +170,14 @@ object PolyPlusMainMenuConfig : Config(
+     )
+     var panoramaInAllMenus = true
+ 
++    @JvmStatic
++    @Switch(
++        title = "Smooth Video (Native Player)",
++        description = "Play your video backgrounds live for instant loading and full quality. Turn off to unpack them to frames instead.",
++        subcategory = "Background",
++    )
++    var smoothVideoNativePlayer = true
++
+     //? if = 1.8.9 {
+     /*@JvmStatic
      @Switch(
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPartyConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusPartyConfig.kt
 index 64be452..98497ab 100644
@@ -3069,10 +3094,10 @@ index 0000000..93dbc20
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..3ecb1a4
+index 0000000..a084fbf
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,345 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -3146,7 +3171,28 @@ index 0000000..3ecb1a4
 +
 +    private var stopRegistered = false
 +
++    /** Video extensions kept raw for the native player */
++    private fun mineVideo(id: String): File? =
++        HippoNativeVideo.VIDEO_EXTS.asSequence().map { File(mineDir, "$id.$it") }.firstOrNull { it.isFile }
++
++    /** When WATERMeDIA can't play a video, unpack it to frames once and play those instead */
++    private fun fallbackToFrames(video: File) {
++        val id = video.nameWithoutExtension
++        Thread({
++            try {
++                val out = File(mineDir, "$id.hbg")
++                if (!out.isFile) HippoFramePack.convert(video, out)
++                video.delete()
++                refreshMine()
++                Snapshot.withMutableSnapshot { ready++ }
++            } catch (e: Throwable) {
++                LOGGER.warn("Couldn't unpack {} after the native player gave up", video.name, e)
++            }
++        }, "Hippo Client video fallback").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
++    }
++
 +    fun load() {
++        HippoVideoBackground.onNativeFailed = { video -> fallbackToFrames(video) }
 +        if (!stopRegistered) {
 +            stopRegistered = true
 +            net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(
@@ -3236,9 +3282,17 @@ index 0000000..3ecb1a4
 +    }
 +
 +    fun refreshMine() {
-+        val found = mineDir.listFiles { f -> f.name.endsWith(".hbg") }.orEmpty().sortedByDescending { it.lastModified() }.map { file ->
-+            val title = File(file.path.removeSuffix(".hbg") + ".txt").takeIf { it.isFile }?.readText()?.trim() ?: file.nameWithoutExtension
-+            Mine(file.nameWithoutExtension, title, file)
++        val files = mineDir.listFiles { f -> f.name.endsWith(".hbg") || HippoNativeVideo.isVideo(f) }.orEmpty()
++        // One entry per id; prefer the raw video (native) over a leftover pack of the same id
++        val byId = LinkedHashMap<String, File>()
++        for (f in files.sortedByDescending { it.lastModified() }) {
++            val id = f.nameWithoutExtension
++            val existing = byId[id]
++            if (existing == null || (!HippoNativeVideo.isVideo(existing) && HippoNativeVideo.isVideo(f))) byId[id] = f
++        }
++        val found = byId.entries.sortedByDescending { it.value.lastModified() }.map { (id, file) ->
++            val title = File(mineDir, "$id.txt").takeIf { it.isFile }?.readText()?.trim() ?: id
++            Mine(id, title, file)
 +        }
 +        Snapshot.withMutableSnapshot {
 +            mine.clear()
@@ -3248,7 +3302,9 @@ index 0000000..3ecb1a4
 +
 +    fun remove(item: Mine) {
 +        item.file.delete()
-+        File(item.file.path.removeSuffix(".hbg") + ".txt").delete()
++        File(mineDir, "${item.id}.hbg").delete()
++        mineVideo(item.id)?.delete()
++        File(mineDir, "${item.id}.txt").delete()
 +        if (selected == "mine:${item.id}") select(DEFAULT)
 +        refreshMine()
 +    }
@@ -3260,7 +3316,12 @@ index 0000000..3ecb1a4
 +    /** The background's frame file, or null while it is being prepared (which then starts) */
 +    fun playable(id: String): File? {
 +        when {
-+            id.startsWith("mine:") -> return File(mineDir, id.removePrefix("mine:") + ".hbg").takeIf { it.isFile && it.path !in upgrading }
++            id.startsWith("mine:") -> {
++                val mid = id.removePrefix("mine:")
++                // A raw video plays live (native); otherwise it's a frame pack
++                mineVideo(mid)?.let { if (it.path !in upgrading) return it }
++                return File(mineDir, "$mid.hbg").takeIf { it.isFile && it.path !in upgrading }
++            }
 +            id.startsWith("gallery:") -> return HippoGallery.file(id.removePrefix("gallery:")).takeIf { it.isFile && it.path !in upgrading }
 +            id.startsWith("builtin:") -> {
 +                val name = id.removePrefix("builtin:")
@@ -3319,9 +3380,13 @@ index 0000000..3ecb1a4
 +
 +    /** The first frame of one of the player's own backgrounds, for the picker */
 +    fun mineStill(item: Mine): ImageBitmap? = stills["mine:${item.id}"] ?: runCatching {
-+        val header = HippoFramePack.open(item.file)
-+        RandomAccessFile(item.file, "r").use { raf -> HippoFramePack.readFrame(raf, header.offsets[0]) }
-+            ?.let { PolyBitmap.fromAwt(it).asComposeImageBitmap() }
++        val awt = if (HippoNativeVideo.isVideo(item.file)) {
++            HippoFramePack.firstFrame(item.file)
++        } else {
++            val header = HippoFramePack.open(item.file)
++            RandomAccessFile(item.file, "r").use { raf -> HippoFramePack.readFrame(raf, header.offsets[0]) }
++        }
++        awt?.let { PolyBitmap.fromAwt(it).asComposeImageBitmap() }
 +    }.getOrNull()?.also { stills["mine:${item.id}"] = it }
 +
 +    // ---- Adding your own ----
@@ -3335,14 +3400,24 @@ index 0000000..3ecb1a4
 +                    status = "That file is over 100 MB. Try a shorter or smaller one."
 +                    return@Thread
 +                }
-+                status = "Adding ${source.name}..."
-+                importProgress = 0f
 +                val id = System.currentTimeMillis().toString()
 +                mineDir.mkdirs()
-+                val out = File(mineDir, "$id.hbg")
-+                HippoFramePack.convert(source, out) { p ->
-+                    importProgress = p
-+                    status = "Adding ${source.name}... ${(p * 100).toInt()}%"
++                val native = HippoNativeVideo.isVideo(source) &&
++                    org.polyfrost.polyplus.client.PolyPlusMainMenuConfig.smoothVideoNativePlayer &&
++                    HippoNativeVideo.available
++                if (native) {
++                    // Keep the video as-is and play it live: nothing to unpack, so it's ready at once
++                    status = "Adding ${source.name}..."
++                    importProgress = null
++                    source.copyTo(File(mineDir, "$id.${source.extension.lowercase()}"), overwrite = true)
++                } else {
++                    status = "Adding ${source.name}..."
++                    importProgress = 0f
++                    val out = File(mineDir, "$id.hbg")
++                    HippoFramePack.convert(source, out) { p ->
++                        importProgress = p
++                        status = "Adding ${source.name}... ${(p * 100).toInt()}%"
++                    }
 +                }
 +                File(mineDir, "$id.txt").writeText(source.nameWithoutExtension)
 +                refreshMine()
@@ -3370,10 +3445,10 @@ index 0000000..3ecb1a4
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt
 new file mode 100644
-index 0000000..705e910
+index 0000000..ab04ab0
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoFramePack.kt
-@@ -0,0 +1,461 @@
+@@ -0,0 +1,469 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import org.jcodec.api.FrameGrab
@@ -3523,6 +3598,14 @@ index 0000000..705e910
 +            }
 +        }
 +    }
++
++    /** One frame from a video, for a thumbnail. Null if it can't be read. */
++    fun firstFrame(source: File): BufferedImage? = runCatching {
++        NIOUtils.readableChannel(source).use { channel ->
++            val grab = FrameGrab.createFrameGrab(channel)
++            grab.nativeFrameWithMetadata?.let { AWTUtil.toBufferedImage(it.picture) }
++        }
++    }.getOrNull()
 +
 +    private fun convertVideo(source: File, out: File, pixelArtHint: Boolean?, progress: ((Float) -> Unit)? = null) {
 +        NIOUtils.readableChannel(source).use { channel ->
@@ -4065,12 +4148,143 @@ index 0000000..c1028c4
 +        }, "Hippo Client $what").apply { isDaemon = true }.start()
 +    }
 +}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoNativeVideo.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoNativeVideo.kt
+new file mode 100644
+index 0000000..27bcd44
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoNativeVideo.kt
+@@ -0,0 +1,125 @@
++package org.polyfrost.polyplus.client.backgrounds
++
++import net.minecraft.client.Minecraft
++import org.apache.logging.log4j.LogManager
++import org.lwjgl.opengl.GL11
++import org.lwjgl.system.MemoryUtil
++import org.watermedia.api.player.GFXEngine
++import org.watermedia.api.player.MRL
++import org.watermedia.api.player.MediaPlayer
++import org.watermedia.api.player.PlayerAPI
++import org.watermedia.api.player.SFXEngine
++import java.io.File
++import java.nio.ByteBuffer
++import java.util.function.Supplier
++
++/**
++ * Plays a real video straight through WATERMeDIA (a VLC/FFmpeg-backed library) instead of unpacking
++ * it to frames on disk first, so a video background loads instantly and keeps full quality.
++ *
++ * WATERMeDIA ships as its own mod (the launcher installs it). Every call is guarded: if it isn't
++ * there, or anything goes wrong, [failed] is set and the caller falls back to the frame-pack path.
++ *
++ * The video is decoded on the GPU by WATERMeDIA; each menu frame we read its texture back into a
++ * buffer and hand it to the same drawing code the frame-pack backgrounds use, so only the decode
++ * path is new.
++ */
++object HippoNativeVideo {
++    private val LOGGER = LogManager.getLogger("Hippo Client/Backgrounds")
++
++    val VIDEO_EXTS = setOf("mp4", "mov", "m4v", "webm", "mkv")
++
++    fun isVideo(file: File): Boolean = file.extension.lowercase() in VIDEO_EXTS
++
++    /** Whether WATERMeDIA is on the classpath at all. Worked out once. */
++    val available: Boolean by lazy {
++        runCatching { Class.forName("org.watermedia.api.player.PlayerAPI"); true }.getOrDefault(false)
++    }
++
++    private var mrl: MRL? = null
++    private var player: MediaPlayer? = null
++    private var buffer: ByteBuffer? = null
++    private var bufW = 0
++    private var bufH = 0
++
++    /** Set when WATERMeDIA couldn't play the current file; the caller then falls back to frames */
++    @Volatile
++    var failed = false
++        private set
++
++    /** Start playing [f]. Does nothing heavy; the player is created on the render thread in [frame]. */
++    fun open(f: File) {
++        close()
++        failed = false
++        if (!available) {
++            failed = true
++            return
++        }
++        runCatching { mrl = PlayerAPI.mrl(f.toURI()) }
++            .onFailure {
++                LOGGER.warn("WATERMeDIA couldn't open {}", f.name, it)
++                failed = true
++            }
++    }
++
++    fun close() {
++        val p = player
++        player = null
++        mrl = null
++        buffer?.let { MemoryUtil.memFree(it) }
++        buffer = null
++        bufW = 0
++        bufH = 0
++        // release() may block, so do it off the render thread
++        if (p != null) {
++            Thread({ runCatching { p.release() } }, "Hippo Client video release").apply { isDaemon = true }.start()
++        }
++    }
++
++    /**
++     * On the render thread: make sure the player is going, read the current video frame back from the
++     * GPU, and pass it (RGBA bytes, width, height) to [out]. Returns true if a frame was handed over.
++     * Returns false when there's no frame yet (keep showing the last one); sets [failed] on any error.
++     */
++    fun frame(renderThread: Thread, out: (ByteBuffer, Int, Int) -> Unit): Boolean {
++        if (failed) return false
++        try {
++            val m = mrl ?: return false
++            if (m.status() != MRL.Status.LOADED) return false
++            var p = player
++            if (p == null) {
++                val gfx: Supplier<GFXEngine> = Supplier { PlayerAPI.glEngine(renderThread, Minecraft.getInstance()) }
++                val sfx: Supplier<SFXEngine> = Supplier { PlayerAPI.alEngine() }
++                p = PlayerAPI.player(m, gfx, sfx)
++                p.repeat(true)
++                p.mute(true)
++                p.start()
++                player = p
++            }
++            val tex = p.texture()
++            val w = p.width()
++            val h = p.height()
++            if (tex == 0L || w <= 0 || h <= 0) return false
++            var buf = buffer
++            if (buf == null || bufW != w || bufH != h) {
++                buf?.let { MemoryUtil.memFree(it) }
++                buf = MemoryUtil.memAlloc(w * h * 4)
++                buffer = buf
++                bufW = w
++                bufH = h
++            }
++            buf!!.clear()
++            val prev = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
++            GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex.toInt())
++            GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf)
++            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prev)
++            out(buf, w, h)
++            return true
++        } catch (e: Throwable) {
++            LOGGER.warn("WATERMeDIA playback failed; falling back to frames", e)
++            failed = true
++            runCatching { close() }
++            return false
++        }
++    }
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt
 new file mode 100644
-index 0000000..99cd29a
+index 0000000..0e8bd50
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,305 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -4180,11 +4394,21 @@ index 0000000..99cd29a
 +    private var texture: DynamicTexture? = null
 +    private var filterSharp: Boolean? = null
 +
++    /** When the current background is a real video played live by WATERMeDIA (see HippoNativeVideo) */
++    private var native = false
++    private var nativeFile: File? = null
++
++    /** Called with the video file if WATERMeDIA can't play it, so the caller can fall back to frames */
++    var onNativeFailed: ((File) -> Unit)? = null
++
 +    /** The "Sharp pixels" choice for the background on screen; null follows what was found when it was added */
 +    @Volatile
 +    var sharpOverride: Boolean? = null
 +
-+    /** Which prepared background to play, or null for none. Called from the menu. */
++    /**
++     * Which background to play, or null for none. Called from the menu. A real video file is played
++     * live by WATERMeDIA (instant, no conversion); a frame pack (.hbg) is decoded as usual.
++     */
 +    fun use(next: File?) {
 +        if (next == file) return
 +        decoder?.let { old ->
@@ -4192,10 +4416,25 @@ index 0000000..99cd29a
 +            old.ready.getAndSet(null)?.let { STBImage.stbi_image_free(it.pixels) }
 +        }
 +        decoder = null
++        if (native) HippoNativeVideo.close()
++        native = false
++        nativeFile = null
 +        file = next
 +        Snapshot.withMutableSnapshot { showing = false }
 +        if (next != null) {
-+            decoder = Decoder(next).also { Thread(it, "Hippo Client background").apply { isDaemon = true }.start() }
++            if (HippoNativeVideo.isVideo(next)) {
++                if (HippoNativeVideo.available) {
++                    native = true
++                    nativeFile = next
++                    HippoNativeVideo.open(next)
++                } else {
++                    // A video but no native player: ask the caller to unpack it to frames
++                    nativeFile = next
++                    onNativeFailed?.invoke(next)
++                }
++            } else {
++                decoder = Decoder(next).also { Thread(it, "Hippo Client background").apply { isDaemon = true }.start() }
++            }
 +        }
 +    }
 +
@@ -4222,17 +4461,21 @@ index 0000000..99cd29a
 +
 +    /** Draws the background to fill the screen (cropped, never stretched). Call on the render thread, under the menu. */
 +    fun draw(g: StartupGraphics, guiWidth: Int, guiHeight: Int) {
-+        val d = decoder ?: return
-+        val waiting = d.ready.get()
-+        // Show it once it's due (or if it's late); a frame for next time waits
-+        if (waiting != null && d.ahead(waiting.index) != 1 && d.ready.compareAndSet(waiting, null)) waiting.let { frame ->
-+            try {
-+                upload(frame)
-+                if (!showing) Snapshot.withMutableSnapshot { showing = true }
-+            } catch (e: Throwable) {
-+                LOGGER.warn("Couldn't show a background frame", e)
-+            } finally {
-+                STBImage.stbi_image_free(frame.pixels)
++        if (native) {
++            drawNativeFrame()
++        } else {
++            val d = decoder ?: return
++            val waiting = d.ready.get()
++            // Show it once it's due (or if it's late); a frame for next time waits
++            if (waiting != null && d.ahead(waiting.index) != 1 && d.ready.compareAndSet(waiting, null)) waiting.let { frame ->
++                try {
++                    upload(frame)
++                    if (!showing) Snapshot.withMutableSnapshot { showing = true }
++                } catch (e: Throwable) {
++                    LOGGER.warn("Couldn't show a background frame", e)
++                } finally {
++                    STBImage.stbi_image_free(frame.pixels)
++                }
 +            }
 +        }
 +        val img = image ?: return
@@ -4254,6 +4497,44 @@ index 0000000..99cd29a
 +        g.blit(RenderPipelines.GUI_TEXTURED, ID, 0, 0, 0f, 0f, tw, th, tw, th, tw, th, -1)
 +        g.pose().popMatrix()
 +        //?}
++    }
++
++    /** Pulls the current video frame from WATERMeDIA and shows it; falls back to frames on failure */
++    private fun drawNativeFrame() {
++        val f = nativeFile ?: return
++        val got = HippoNativeVideo.frame(Thread.currentThread()) { buf, w, h ->
++            uploadRaw(buf, w, h)
++            if (!showing) Snapshot.withMutableSnapshot { showing = true }
++        }
++        if (!got && HippoNativeVideo.failed) {
++            native = false
++            nativeFile = null
++            file = null
++            Snapshot.withMutableSnapshot { showing = false }
++            onNativeFailed?.invoke(f)
++        }
++    }
++
++    /** Uploads a raw RGBA frame (from WATERMeDIA's GPU texture) into the drawing texture, flipped upright */
++    private fun uploadRaw(buf: ByteBuffer, w: Int, h: Int) {
++        var img = image
++        if (img == null || img.width != w || img.height != h) {
++            texture?.let { Minecraft.getInstance().textureManager.release(ID) }
++            img = NativeImage(w, h, false)
++            val dynamic = DynamicTexture({ ID.toString() }, img)
++            Minecraft.getInstance().textureManager.register(ID, dynamic)
++            image = img
++            texture = dynamic
++            filterSharp = null
++        }
++        val dst = (img as NativeImagePixelsAccessor).`hippo$getPixels`()
++        val src = MemoryUtil.memAddress(buf)
++        val rowBytes = w.toLong() * 4
++        // glGetTexImage hands back rows bottom-to-top, so copy them reversed to stand the image upright
++        for (row in 0 until h) {
++            MemoryUtil.memCopy(src + (h - 1 - row) * rowBytes, dst + row * rowBytes, rowBytes)
++        }
++        texture?.upload()
 +    }
 +
 +    private fun upload(frame: Frame) {
