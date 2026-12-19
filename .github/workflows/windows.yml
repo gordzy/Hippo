@@ -123,3 +123,29 @@ jobs:
             '{version:$v,file:$f,sha256:$s,size:$z,notes:$n}' > manifest.json
           curl -fsS -X POST -H "$auth" -H "Content-Type: application/json" --data @manifest.json "$server/update/publish"
           echo
+  cleanup:
+    # Keeps GitHub's artifact storage from filling up: only this build's and the
+    # previous installer build's files are kept; everything older is deleted.
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete old build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          keep_prev=$(gh api "repos/$REPO/actions/artifacts?per_page=100" --paginate \
+            --jq '.artifacts[] | select(.name=="HippoClient-windows" and (.workflow_run.id|tostring)!=env.RUN) | .workflow_run.id' \
+            | sort -n | tail -n1 || true)
+          gh api "repos/$REPO/actions/artifacts?per_page=100" --paginate \
+            --jq '.artifacts[] | "\(.id) \(.workflow_run.id)"' |
+          while read -r id run; do
+            if [ "$run" != "$RUN" ] && [ "$run" != "${keep_prev:-none}" ]; then
+              gh api -X DELETE "repos/$REPO/actions/artifacts/$id" >/dev/null && echo "deleted $id (run $run)"
+            fi
+          done
