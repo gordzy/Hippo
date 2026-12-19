@@ -7,7 +7,9 @@ use freya::query::MutationStateData;
 use freya::router::RouterContext;
 use oneclient_common::Patch;
 use oneclient_common::domain::{GameLoader, GraphicsBackend};
-use oneclient_core::settings::{GameSettingsProfile, PackageUpdateMode, ProfileUpdate, Resolution};
+use oneclient_core::settings::{
+    GameSettingsProfile, MirrorSettings, PackageUpdateMode, ProfileUpdate, Resolution,
+};
 use oneclient_core::sync::SyncStatus;
 use oneclient_java::JavaRuntime;
 
@@ -29,6 +31,7 @@ use crate::hooks::{
 use crate::i18n::{t, tf};
 use crate::layout::cluster_content;
 use crate::routes::Route;
+use crate::state::MigrationDirection;
 use crate::theme::{self, colors, rounded, text_size};
 use crate::ui::{border_all_color, centered_note};
 use crate::view::app::clusters::{
@@ -39,7 +42,6 @@ use crate::view::app::launch_syncing;
 use crate::view::app::settings::{
     section_header, settings_row, settings_row_danger, settings_row_disabled,
 };
-use crate::state::MigrationDirection;
 use oneclient_core::clusters::{DirTarget, rank_migration_sources, rank_migration_targets};
 
 use super::cluster_not_found;
@@ -226,6 +228,11 @@ impl Component for ClusterSettings {
             Vec::new()
         };
         let imported_section = ImportedModpacksSection { cluster_id }.into_element();
+        let mirror_section: Vec<Element> = if cluster.mc_loader == GameLoader::Fabric {
+            vec![MirrorSection { cluster_id }.into_element()]
+        } else {
+            Vec::new()
+        };
 
         cluster_content()
             .child(
@@ -255,6 +262,7 @@ impl Component for ClusterSettings {
                     )
                     .child(AccountPromptRow { cluster_id }.into_element())
                     .append_children(sync_row)
+                    .append_children(mirror_section)
                     .child(section_header(t(
                         "oneclient.cluster.settings.section.sharing",
                     )))
@@ -2316,5 +2324,123 @@ impl Component for SyncFilesModal {
                     ),
             )
             .into_element()
+    }
+}
+
+/// The recording mirror: a second game that shows what this one sees, with its own settings
+#[derive(PartialEq)]
+struct MirrorSection {
+    cluster_id: i64,
+}
+
+impl Component for MirrorSection {
+    fn render(&self) -> impl IntoElement {
+        let cluster_id = self.cluster_id;
+        let mirror = use_settings_snapshot().settings.mirror;
+        let dispatch = use_dispatch();
+        let enabled = mirror.enabled_for(cluster_id);
+
+        let on_toggle: EventHandler<()> = {
+            let dispatch = dispatch.clone();
+            (move |()| {
+                dispatch.edit_settings(|next| next.mirror.set_enabled(cluster_id, !enabled));
+            })
+            .into()
+        };
+
+        let mut column = rect()
+            .width(Size::fill())
+            .spacing(4.)
+            .child(section_header(t(
+                "oneclient.cluster.settings.section.mirror",
+            )))
+            .child(settings_row(
+                IconType::Eye,
+                t("oneclient.cluster.settings.mirror.title"),
+                t("oneclient.cluster.settings.mirror.description"),
+                toggle_controlled(enabled, on_toggle),
+            ));
+        if !enabled {
+            return column.into_element();
+        }
+
+        let fps_label = |cap: u32| -> String {
+            if cap == 0 {
+                t("oneclient.cluster.settings.mirror.fps.off").to_string()
+            } else {
+                cap.to_string()
+            }
+        };
+        let fps = {
+            let dispatch = dispatch.clone();
+            Dropdown::new(
+                fps_label(mirror.fps_cap),
+                MirrorSettings::FPS_CAPS
+                    .iter()
+                    .map(|cap| fps_label(*cap))
+                    .collect(),
+            )
+            .width(Size::px(160.))
+            .height(Size::px(34.))
+            .on_select(move |idx: usize| {
+                if let Some(cap) = MirrorSettings::FPS_CAPS.get(idx).copied() {
+                    dispatch.edit_settings(|next| next.mirror.fps_cap = cap);
+                }
+            })
+        };
+
+        let priority_labels = vec![
+            t("oneclient.cluster.settings.mirror.priority.normal").to_string(),
+            t("oneclient.cluster.settings.mirror.priority.below").to_string(),
+        ];
+        let priority = {
+            let dispatch = dispatch.clone();
+            Dropdown::new(
+                priority_labels[usize::from(mirror.below_normal_priority)].clone(),
+                priority_labels,
+            )
+            .width(Size::px(160.))
+            .height(Size::px(34.))
+            .on_select(move |idx: usize| {
+                dispatch.edit_settings(|next| next.mirror.below_normal_priority = idx == 1);
+            })
+        };
+
+        let memory_label = |mb: u32| format!("{} GB", mb / 1024);
+        let memory = Dropdown::new(
+            memory_label(mirror.memory_mb),
+            MirrorSettings::MEMORY_MB
+                .iter()
+                .map(|mb| memory_label(*mb))
+                .collect(),
+        )
+        .width(Size::px(160.))
+        .height(Size::px(34.))
+        .on_select(move |idx: usize| {
+            if let Some(mb) = MirrorSettings::MEMORY_MB.get(idx).copied() {
+                dispatch.edit_settings(|next| next.mirror.memory_mb = mb);
+            }
+        });
+
+        column = column
+            .child(settings_row(
+                IconType::LineChartUp01,
+                t("oneclient.cluster.settings.mirror.fps.title"),
+                t("oneclient.cluster.settings.mirror.fps.description"),
+                fps,
+            ))
+            .child(settings_row(
+                IconType::Sliders04,
+                t("oneclient.cluster.settings.mirror.priority.title"),
+                t("oneclient.cluster.settings.mirror.priority.description"),
+                priority,
+            ))
+            .child(settings_row(
+                IconType::Database01,
+                t("oneclient.cluster.settings.mirror.memory.title"),
+                t("oneclient.cluster.settings.mirror.memory.description"),
+                memory,
+            ));
+        column.into_element()
     }
 }

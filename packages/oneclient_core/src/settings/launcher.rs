@@ -103,6 +103,50 @@ pub struct LauncherSettings {
     pub previous_data_dir: Option<PathBuf>,
     /// Hippo made its own 1.21.11 instance with the essentials
     pub hippo_instance_created: bool,
+    /// The recording mirror: a second game showing what the played game sees
+    pub mirror: MirrorSettings,
+}
+
+/// A second copy of the game that shows exactly what the played game sees, from its camera,
+/// with its own video settings, packs and shaders, for recording
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(default)]
+pub struct MirrorSettings {
+    /// Instances that open a mirror beside them
+    pub clusters: Vec<i64>,
+    /// Frame cap for the mirror, `0` leaves it to the mirror's own video settings
+    pub fps_cap: u32,
+    /// Runs the mirror at below-normal priority so the played game always comes first
+    pub below_normal_priority: bool,
+    /// Memory for the mirror in MB
+    pub memory_mb: u32,
+}
+
+impl Default for MirrorSettings {
+    fn default() -> Self {
+        Self {
+            clusters: Vec::new(),
+            fps_cap: 0,
+            below_normal_priority: false,
+            memory_mb: 3072,
+        }
+    }
+}
+
+impl MirrorSettings {
+    pub const FPS_CAPS: [u32; 6] = [0, 30, 60, 120, 144, 240];
+    pub const MEMORY_MB: [u32; 5] = [2048, 3072, 4096, 6144, 8192];
+
+    pub fn enabled_for(&self, cluster_id: i64) -> bool {
+        self.clusters.contains(&cluster_id)
+    }
+
+    pub fn set_enabled(&mut self, cluster_id: i64, enabled: bool) {
+        self.clusters.retain(|id| *id != cluster_id);
+        if enabled {
+            self.clusters.push(cluster_id);
+        }
+    }
 }
 
 impl LauncherSettings {
@@ -189,6 +233,7 @@ impl Default for LauncherSettings {
             data_dir: None,
             previous_data_dir: None,
             hippo_instance_created: false,
+            mirror: MirrorSettings::default(),
         }
     }
 }

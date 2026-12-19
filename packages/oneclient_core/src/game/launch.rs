@@ -652,6 +652,32 @@ async fn start(
         format!("-XX:ErrorFile={}%p.log", error_file.replace('%', "%%")),
     );
 
+    // The recording mirror copies the game's arguments before the host switch goes on
+    let mirror_settings = state.settings.read().mirror.clone();
+    let mirror_plan =
+        if cluster.mc_loader == GameLoader::Fabric && mirror_settings.enabled_for(cluster_id) {
+            match crate::game::mirror::prepare(
+                &cluster.dir()?,
+                &cwd,
+                &mirror_settings,
+                &jvm_args,
+                &mc_args,
+            )
+            .await
+            {
+                Ok(plan) => Some(plan),
+                Err(err) => {
+                    tracing::warn!(cluster_id, error = %err, "could not prepare the mirror");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+    if let Some(plan) = &mirror_plan {
+        jvm_args.push(plan.host_arg());
+    }
+
     drop(launch_slot);
 
     if let Some(reason) = run_hook(profile.hook_pre.as_deref(), &cwd).await {
@@ -690,6 +716,24 @@ async fn start(
             .env("POLYPLUS_TOKEN", token)
             .env("POLYPLUS_TOKEN_PROFILE", account.id.to_string());
     }
+
+    let mirror_command = match mirror_plan {
+        Some(plan) => {
+            let (mut mirror, _) = base_command(&profile, &java_exe.to_string_lossy());
+            if let Some(gpu) = profile.gpu().or(crate::game::gpu::DEFAULT) {
+                crate::game::gpu::select(&mut mirror, &java.absolute_path, gpu).await;
+            }
+            apply_env(&mut mirror, &profile);
+            mirror
+                .args(&plan.jvm_args)
+                .arg(&main_class)
+                .args(&plan.mc_args)
+                .current_dir(&plan.game_dir)
+                .stdin(Stdio::null());
+            Some((mirror, plan))
+        }
+        None => None,
+    };
 
     command
         .args(jvm_args)
@@ -771,6 +815,8 @@ async fn start(
         None => GameError::Spawn(err.to_string()),
     })?;
     let pid = child.id();
+    let mut mirror_child =
+        mirror_command.and_then(|(command, plan)| spawn_mirror(cluster_id, command, &plan));
 
     stage(LaunchStage::Running);
     state.games.set_pid(cluster_id, pid);
@@ -825,6 +871,10 @@ async fn start(
             _ = kill_rx => (stop_child(&mut child).await, true),
         };
 
+        if let Some(mirror) = mirror_child.as_mut() {
+            let _ = mirror.kill().await;
+        }
+
         tail.stop().await;
 
         let outcome = match status {
@@ -865,6 +915,33 @@ async fn running_cluster_name(state: &Arc<LauncherState>, cluster_id: i64) -> St
         .get(cluster_id)
         .await
         .map_or_else(|_| format!("Cluster {cluster_id}"), |cluster| cluster.name)
+}
+
+/// Starts the recording mirror beside the game, logging to the mirror's own folder
+fn spawn_mirror(
+    cluster_id: i64,
+    mut command: Command,
+    plan: &crate::game::mirror::MirrorPlan,
+) -> Option<tokio::process::Child> {
+    match std::fs::File::create(&plan.log).and_then(|out| Ok((out.try_clone()?, out))) {
+        Ok((out, err)) => {
+            command.stdout(Stdio::from(out)).stderr(Stdio::from(err));
+        }
+        Err(_) => {
+            command.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+    }
+    crate::game::mirror::detach(&mut command, plan.below_normal_priority);
+    match command.spawn() {
+        Ok(child) => {
+            tracing::info!(cluster_id, pid = child.id(), "started the recording mirror");
+            Some(child)
+        }
+        Err(err) => {
+            tracing::warn!(cluster_id, error = %err, "could not start the recording mirror");
+            None
+        }
+    }
 }
 
 /// Cuts the game loose from the launcher's process group/console so signals
