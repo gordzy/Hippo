@@ -1,0 +1,16 @@
+# Deployed automatically by .github/workflows/worker.yml whenever server/ changes.
+name = "hippo"
+main = "presence-worker.js"
+compatibility_date = "2026-12-01"
+account_id = "1721b4e16b57bb5447ed214b1c8ccffd"
+workers_dev = true
+keep_vars = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "hippo"
+database_id = "24bae6f8-4f38-4639-ab21-5cca96227429"
+
+[[r2_buckets]]
+binding = "CAPES"
+bucket_name = "hippo-capes"
