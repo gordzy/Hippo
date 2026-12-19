@@ -100,6 +100,101 @@ index 0000000..c3a8a3f
 +//?} else {
 +/*public class MixinInventoryBackground {}
 +*///?}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinRecordingGameRenderer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinRecordingGameRenderer.java
+new file mode 100644
+index 0000000..e48a9ac
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinRecordingGameRenderer.java
+@@ -0,0 +1,21 @@
++package org.polyfrost.polyplus.mixin.client;
++
++import net.minecraft.client.renderer.GameRenderer;
++import org.spongepowered.asm.mixin.Mixin;
++//? if >= 1.21.10 && < 26.1 {
++/*import org.polyfrost.polyplus.client.recording.RecordingOverlay;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++*///?}
++
++/** Hippo Client recording overlay: the game picture before the HUD is drawn on it */
++@Mixin(GameRenderer.class)
++public class MixinRecordingGameRenderer {
++    //? if >= 1.21.10 && < 26.1 {
++    /*@Inject(method = "renderLevel", at = @At("RETURN"), require = 0)
++    private void hippo$overlayWorldDone(CallbackInfo ci) {
++        RecordingOverlay.onWorldDone();
++    }
++    *///?}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinRecordingLevelRenderer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinRecordingLevelRenderer.java
+new file mode 100644
+index 0000000..78a7bec
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinRecordingLevelRenderer.java
+@@ -0,0 +1,34 @@
++package org.polyfrost.polyplus.mixin.client;
++
++import net.minecraft.client.renderer.LevelRenderer;
++import org.spongepowered.asm.mixin.Mixin;
++//? if >= 1.21.10 && < 26.1 {
++/*import com.llamalad7.mixinextras.sugar.Local;
++import net.minecraft.client.DeltaTracker;
++import org.joml.Matrix4f;
++import org.polyfrost.polyplus.client.recording.RecordingOverlay;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++*///?}
++
++/** Hippo Client recording overlay: the world camera for overlay hitboxes, and the world's depth once drawn */
++@Mixin(LevelRenderer.class)
++public class MixinRecordingLevelRenderer {
++    //? if >= 1.21.10 && < 26.1 {
++    /*@Inject(method = "renderLevel", at = @At("HEAD"), require = 0)
++    private void hippo$overlayCamera(
++        CallbackInfo ci,
++        @Local(argsOnly = true, ordinal = 0) Matrix4f first,
++        @Local(argsOnly = true, ordinal = 1) Matrix4f second,
++        @Local(argsOnly = true) DeltaTracker deltaTracker
++    ) {
++        RecordingOverlay.onLevelStart(first, second, deltaTracker.getGameTimeDeltaPartialTick(false));
++    }
++
++    @Inject(method = "renderLevel", at = @At("RETURN"), require = 0)
++    private void hippo$overlayDepth(CallbackInfo ci) {
++        RecordingOverlay.onLevelEnd();
++    }
++    *///?}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinRecordingRenderTarget.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinRecordingRenderTarget.java
+new file mode 100644
+index 0000000..001cebc
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinRecordingRenderTarget.java
+@@ -0,0 +1,22 @@
++package org.polyfrost.polyplus.mixin.client;
++
++import com.mojang.blaze3d.pipeline.RenderTarget;
++import org.spongepowered.asm.mixin.Mixin;
++//? if >= 1.21.10 && < 26.1 {
++/*import net.minecraft.client.Minecraft;
++import org.polyfrost.polyplus.client.recording.RecordingOverlay;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++*///?}
++
++/** Hippo Client recording overlay: the finished frame, just before it goes to the screen */
++@Mixin(RenderTarget.class)
++public class MixinRecordingRenderTarget {
++    //? if >= 1.21.10 && < 26.1 {
++    /*@Inject(method = "blitToScreen", at = @At("HEAD"), require = 0)
++    private void hippo$overlayFrameEnd(CallbackInfo ci) {
++        if ((Object) this == Minecraft.getInstance().getMainRenderTarget()) RecordingOverlay.onFrameEnd();
++    }
++    *///?}
++}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinScreen.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinScreen.java
 index aa10e96..3119110 100644
 --- a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinScreen.java
@@ -2489,7 +2584,7 @@ index d669db0..a809d03 100644
                      )
                  } else {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-index 6e29458..404941e 100644
+index 6e29458..8f7a979 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 @@ -7,6 +7,7 @@ import org.polyfrost.oneconfig.api.config.v1.Config
@@ -2634,21 +2729,21 @@ index 6e29458..404941e 100644
 +        description = "How much the game is blurred behind this menu. 0 is no blur.",
 +        min = 0f,
 +        max = 100f,
-+    )
-+    var menuBlur = 0f
-+
-+    @JvmStatic
-+    @Switch(
-+        title = "Darken behind inventories",
-+        description = "Darken and blur the game behind your inventory, chests and other containers, like vanilla Minecraft does.",
      )
 -    var watermarkEnabled = false
-+    var dimInventoryBackground = false
++    var menuBlur = 0f
  
      @JvmStatic
      @Switch(
 -        title = "OneClient Window Title",
 -        description = "Show OneClient and your Minecraft version in the game window's title.",
++        title = "Darken behind inventories",
++        description = "Darken and blur the game behind your inventory, chests and other containers, like vanilla Minecraft does.",
++    )
++    var dimInventoryBackground = false
++
++    @JvmStatic
++    @Switch(
 +        title = "Hippo Client Window Title",
 +        description = "Show Hippo Client and your Minecraft version in the game window's title.",
          subcategory = "Watermark",
@@ -2732,7 +2827,7 @@ index 6e29458..404941e 100644
      )
      var wardrobeKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          if (state) {
-@@ -716,12 +784,12 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -716,12 +784,86 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Tap to ping what you're looking at. Hold to choose a ping.",
      )
@@ -2743,6 +2838,80 @@ index 6e29458..404941e 100644
      }
  
 -    @Dropdown(title = "API URL", description = "The URL used for the PolyPlus API. Only change if you know what you're doing.")
++    @JvmStatic
++    @Switch(
++        title = "Recording overlay",
++        description = "Things set to Overlay are drawn in a see-through window over the game. You still see them, but OBS, Discord and other recording can't.",
++        category = "Recording",
++        subcategory = "Overlay",
++    )
++    var recordingOverlay = false
++
++    @JvmStatic
++    @Switch(
++        title = "Borderless fullscreen",
++        description = "Use borderless fullscreen while the recording overlay is on. Nothing can be drawn over exclusive fullscreen.",
++        category = "Recording",
++        subcategory = "Overlay",
++    )
++    var overlayBorderlessFullscreen = true
++
++    @JvmStatic
++    @org.polyfrost.oneconfig.api.config.v1.annotations.Checkbox(
++        title = "Crosshair: Overlay",
++        description = "Draw the crosshair in the overlay instead of the game.",
++        category = "Recording",
++        subcategory = "Overlay",
++    )
++    var crosshairOverlay = false
++
++    @JvmStatic
++    @org.polyfrost.oneconfig.api.config.v1.annotations.Checkbox(
++        title = "Hotbar, health, hunger, armour and XP: Overlay",
++        description = "Draw Minecraft's own HUD in the overlay instead of the game. Chat that overlaps the hotbar moves with it.",
++        category = "Recording",
++        subcategory = "Overlay",
++    )
++    var vanillaHudOverlay = false
++
++    @JvmStatic
++    @org.polyfrost.oneconfig.api.config.v1.annotations.Checkbox(
++        title = "Hitboxes: Overlay",
++        description = "Hippo draws entity hitboxes in the overlay, so they stay out of recordings. Use this instead of F3+B.",
++        category = "Recording",
++        subcategory = "Overlay",
++    )
++    var hitboxesOverlay = false
++
++    @Keybind(
++        title = "Toggle overlay hitboxes",
++        description = "Show or hide Hippo's overlay hitboxes.",
++        category = "Recording",
++        subcategory = "Overlay",
++    )
++    var hitboxesOverlayKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
++        if (state) hitboxesOverlay = !hitboxesOverlay
++        true
++    }
++
++    @JvmStatic
++    @Switch(
++        title = "Health indicators",
++        description = "Show a health bar and number above players and mobs. Drawn in the overlay, so they're hidden from recordings while the recording overlay is on. Health bars from other mods can't be moved.",
++        category = "Recording",
++        subcategory = "Health indicators",
++    )
++    var healthIndicators = false
++
++    @JvmStatic
++    @Switch(
++        title = "Players only",
++        description = "Only show health indicators above other players.",
++        category = "Recording",
++        subcategory = "Health indicators",
++    )
++    var healthIndicatorsPlayersOnly = false
++
 +    @Dropdown(title = "API URL", description = "The URL used for the Hippo Client API. Only change if you know what you're doing.")
      var apiUrl: BackendUrl = BackendUrl.PRODUCTION
          get() = when {
@@ -10980,6 +11149,900 @@ index d1babc8..6e1a8c4 100644
  ) {
      override fun fillInStackTrace(): Throwable = this
  }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/recording/RecordingMc.kt b/src/main/kotlin/org/polyfrost/polyplus/client/recording/RecordingMc.kt
+new file mode 100644
+index 0000000..585c212
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/recording/RecordingMc.kt
+@@ -0,0 +1,96 @@
++package org.polyfrost.polyplus.client.recording
++
++//? if >= 1.21.10 && < 26.1 {
++/*import com.mojang.blaze3d.opengl.GlTexture
++import net.minecraft.client.Minecraft
++import net.minecraft.world.entity.LivingEntity
++import net.minecraft.world.entity.decoration.ArmorStand
++import net.minecraft.world.entity.player.Player
++*///?}
++
++/** One entity for the overlay: its box this frame, and its health if it has any */
++internal fun interface EntitySink {
++    fun accept(
++        minX: Double, minY: Double, minZ: Double, maxX: Double, maxY: Double, maxZ: Double,
++        showHealth: Boolean, player: Boolean, health: Float, maxHealth: Float, absorption: Float,
++    )
++}
++
++/** The Minecraft calls the recording overlay needs, kept in one place because they differ between versions */
++internal object RecordingMc {
++    //? if >= 1.21.10 && < 26.1 {
++    /*fun supported(): Boolean = true
++
++    fun windowHandle(): Long = Minecraft.getInstance().window.handle()
++
++    fun isFullscreen(): Boolean = Minecraft.getInstance().window.isFullscreen
++
++    fun guiScale(): Double = Minecraft.getInstance().window.guiScale.toDouble()
++
++    fun mainTextureId(color: Boolean): Int {
++        val target = Minecraft.getInstance().mainRenderTarget
++        val texture = (if (color) target.colorTexture else target.depthTexture) as? GlTexture ?: return 0
++        return texture.glId()
++    }
++
++    fun mainWidth(): Int = Minecraft.getInstance().mainRenderTarget.width
++
++    fun mainHeight(): Int = Minecraft.getInstance().mainRenderTarget.height
++
++    fun reducedDebug(): Boolean = Minecraft.getInstance().showOnlyReducedInfo()
++
++    fun camera(out: DoubleArray): Boolean {
++        val camera = Minecraft.getInstance().gameRenderer.mainCamera
++        val position = camera.position()
++        out[0] = position.x
++        out[1] = position.y
++        out[2] = position.z
++        return camera.isDetached
++    }
++
++    fun forEachEntity(partialTick: Float, detached: Boolean, sink: EntitySink) {
++        val minecraft = Minecraft.getInstance()
++        val level = minecraft.level ?: return
++        val self = minecraft.player
++        for (entity in level.entitiesForRendering()) {
++            if (entity === self && !detached) continue
++            if (entity.isInvisible) continue
++            val now = entity.position()
++            val at = entity.getPosition(partialTick)
++            val dx = at.x - now.x
++            val dy = at.y - now.y
++            val dz = at.z - now.z
++            val box = entity.boundingBox
++            val living = entity as? LivingEntity
++            sink.accept(
++                box.minX + dx, box.minY + dy, box.minZ + dz, box.maxX + dx, box.maxY + dy, box.maxZ + dz,
++                living != null && entity !== self && entity !is ArmorStand,
++                entity is Player,
++                living?.health ?: 0f,
++                living?.maxHealth ?: 0f,
++                living?.absorptionAmount ?: 0f,
++            )
++        }
++    }
++    *///?} else {
++    fun supported(): Boolean = false
++
++    fun windowHandle(): Long = 0L
++
++    fun isFullscreen(): Boolean = false
++
++    fun guiScale(): Double = 1.0
++
++    fun mainTextureId(color: Boolean): Int = 0
++
++    fun mainWidth(): Int = 0
++
++    fun mainHeight(): Int = 0
++
++    fun reducedDebug(): Boolean = true
++
++    fun camera(out: DoubleArray): Boolean = false
++
++    fun forEachEntity(partialTick: Float, detached: Boolean, sink: EntitySink) {}
++    //?}
++}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/recording/RecordingOverlay.kt b/src/main/kotlin/org/polyfrost/polyplus/client/recording/RecordingOverlay.kt
+new file mode 100644
+index 0000000..2afdb9c
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/recording/RecordingOverlay.kt
+@@ -0,0 +1,786 @@
++package org.polyfrost.polyplus.client.recording
++
++import org.apache.logging.log4j.LogManager
++import org.joml.Matrix4f
++import org.lwjgl.glfw.GLFW
++import org.lwjgl.glfw.GLFWNativeWin32
++import org.lwjgl.opengl.ARBCopyImage
++import org.lwjgl.opengl.GL
++import org.lwjgl.opengl.GL11C
++import org.lwjgl.opengl.GL15C
++import org.lwjgl.opengl.GL20C
++import org.lwjgl.opengl.GL30C
++import org.lwjgl.opengl.GL32C
++import org.lwjgl.opengl.GL43C
++import org.lwjgl.opengl.GLCapabilities
++import org.lwjgl.system.MemoryStack
++import org.lwjgl.system.MemoryUtil
++import org.polyfrost.oneconfig.api.notifications.v1.Notifications
++import org.polyfrost.polyplus.client.PolyPlusConfig
++import java.nio.FloatBuffer
++
++/**
++ * Hippo Client's recording overlay: a see-through window that sits exactly over the game and that
++ * Windows leaves out of screen capture, so the player sees helpers that recordings don't.
++ *
++ * Moving a HUD into the overlay needs no second render: each frame we keep a copy of the game
++ * before the HUD was drawn and a copy after. Inside the areas of the HUDs set to Overlay, the
++ * game window gets the "before" pixels back, and the overlay shows only the pixels the HUD changed.
++ * Hitboxes and health indicators are drawn straight into the overlay with the game's own camera,
++ * tested against a copy of the game's depth so walls still hide them.
++ *
++ * Everything here runs on the render thread. The game's GL state is only touched with calls that
++ * bind nothing (image copies and sync objects), so Minecraft's state tracking stays correct.
++ */
++object RecordingOverlay {
++    private val LOGGER = LogManager.getLogger("Hippo Client/Recording overlay")
++    private const val WDA_NONE = 0
++    private const val WDA_EXCLUDEFROMCAPTURE = 0x11
++    private const val FLOATS_PER_VERTEX = 7
++
++    private val windows = System.getProperty("os.name").orEmpty().lowercase().contains("windows")
++
++    private var window = 0L
++    private var overlayCaps: GLCapabilities? = null
++    private var failed = false
++    private var shown = false
++    private var excluded: Boolean? = null
++    private var warnedExclusion = false
++    private var lastX = Int.MIN_VALUE
++    private var lastY = Int.MIN_VALUE
++    private var lastW = -1
++    private var lastH = -1
++    private var borderless = false
++
++    private var program = 0
++    private var vao = 0
++    private var vbo = 0
++    private var uMode = 0
++    private var uMvp = 0
++    private var uOverlaySize = 0
++    private var uMainSize = 0
++    private var uUseDepth = 0
++    private var cleanTex = 0
++    private var fullTex = 0
++    private var depthTex = 0
++    private var texW = 0
++    private var texH = 0
++    private var colorFormat = 0
++    private var depthFormat = 0
++
++    private var useArbCopy = false
++    private var useArbStorage = false
++    private var overlayFence = 0L
++    private var cleanFrame = false
++    private var depthFrame = false
++
++    private val proj = Matrix4f()
++    private val view = Matrix4f()
++    private val mvp = Matrix4f()
++    private var haveMatrices = false
++    private var partialTick = 1f
++    private val cam = DoubleArray(3)
++    private var detached = false
++
++    private var vertices: FloatBuffer = MemoryUtil.memAllocFloat(4096 * FLOATS_PER_VERTEX)
++    private val matrixBuffer = FloatArray(16)
++
++    /** Whether the overlay window is needed at all this frame */
++    private fun wanted(): Boolean =
++        windows && RecordingMc.supported() && !failed &&
++            (PolyPlusConfig.recordingOverlay || PolyPlusConfig.healthIndicators || PolyPlusConfig.hitboxesOverlay)
++
++    /** HUD areas only move into the overlay while it's hidden from capture, or it would just duplicate them */
++    private fun routing(): Boolean = PolyPlusConfig.recordingOverlay && window != 0L
++
++    private fun worldFeatures(): Boolean =
++        (PolyPlusConfig.healthIndicators || PolyPlusConfig.hitboxesOverlay) && window != 0L && !shadersInUse()
++
++    // ---- Hooks, called from the mixins ----
++
++    /** Start of the world render: the game's camera for this frame */
++    @JvmStatic
++    fun onLevelStart(a: Matrix4f, b: Matrix4f, partialTick: Float) {
++        if (!wanted()) return
++        this.partialTick = partialTick
++        // The world render takes the camera rotation and the projection; tell them apart by their shape
++        val aProj = isProjection(a)
++        val bProj = isProjection(b)
++        haveMatrices = when {
++            aProj && !bProj -> { proj.set(a); view.set(b); true }
++            bProj && !aProj -> { proj.set(b); view.set(a); true }
++            else -> false
++        }
++        detached = RecordingMc.camera(cam)
++    }
++
++    /** End of the world render: keep its depth so walls can hide hitboxes and health bars */
++    @JvmStatic
++    fun onLevelEnd() {
++        depthFrame = false
++        if (!worldFeatures() || depthTex == 0 || !sizeMatches()) return
++        val id = RecordingMc.mainTextureId(false)
++        if (id == 0) return
++        waitForOverlay()
++        copy(id, depthTex, 0, 0, texW, texH, 0, 0)
++        depthFrame = true
++    }
++
++    /** World and hand drawn, HUD not yet: keep the "before" picture */
++    @JvmStatic
++    fun onWorldDone() {
++        cleanFrame = false
++        if (!routing() || cleanTex == 0 || !sizeMatches()) return
++        val id = RecordingMc.mainTextureId(true)
++        if (id == 0) return
++        waitForOverlay()
++        copy(id, cleanTex, 0, 0, texW, texH, 0, 0)
++        cleanFrame = true
++    }
++
++    /** The finished frame is about to go to the screen */
++    @JvmStatic
++    fun onFrameEnd() {
++        if (!wanted()) {
++            if (window != 0L) close()
++            restoreBorder()
++            return
++        }
++        runCatching {
++            updateFullscreen()
++            if (!ensureWindow()) return
++            syncWindow()
++            if (!shown) {
++                cleanFrame = false
++                depthFrame = false
++                return
++            }
++            val rects = if (routing() && cleanFrame) routedRects() else FloatArray(0)
++            val mainColor = RecordingMc.mainTextureId(true)
++            if (rects.isNotEmpty() && mainColor != 0) {
++                waitForOverlay()
++                copy(mainColor, fullTex, 0, 0, texW, texH, 0, 0)
++                for (i in rects.indices step 4) {
++                    val (x, y, w, h) = glRect(rects, i)
++                    if (w > 0 && h > 0) copy(cleanTex, mainColor, x, y, w, h, x, y)
++                }
++            }
++            val geometry = if (worldFeatures() && haveMatrices && depthFrame) buildWorld() else 0
++            drawOverlay(rects, geometry)
++        }.onFailure {
++            LOGGER.error("The recording overlay stopped working and has been turned off", it)
++            failed = true
++            close()
++        }
++        cleanFrame = false
++        depthFrame = false
++    }
++
++    // ---- Which areas move to the overlay ----
++
++    private fun routedRects(): FloatArray {
++        val out = ArrayList<Float>()
++        val scale = RecordingMc.guiScale().toFloat()
++        val w = texW.toFloat()
++        val h = texH.toFloat()
++        if (PolyPlusConfig.crosshairOverlay) {
++            val half = 16f * scale
++            out += listOf(w / 2f - half, h / 2f - half, half * 2f, half * 2f)
++        }
++        if (PolyPlusConfig.vanillaHudOverlay) {
++            val halfWidth = 125f * scale
++            val height = 64f * scale
++            out += listOf(w / 2f - halfWidth, h - height, halfWidth * 2f, height)
++        }
++        val huds = hudRects()
++        val margin = 2f * scale
++        for (i in huds.indices step 4) {
++            out += listOf(huds[i] - margin, huds[i + 1] - margin, huds[i + 2] + margin * 2f, huds[i + 3] + margin * 2f)
++        }
++        return out.toFloatArray()
++    }
++
++    private val hudRectsMethod by lazy {
++        runCatching { Class.forName("org.polyfrost.oneconfig.api.hud.v1.HudManager").getMethod("overlayRects") }.getOrNull()
++    }
++
++    /** HUDs ticked "Overlay" in Hippo's OneConfig; Polyfrost's own OneConfig doesn't have the option */
++    private fun hudRects(): FloatArray = runCatching { hudRectsMethod?.invoke(null) as? FloatArray }.getOrNull() ?: FloatArray(0)
++
++    private data class IntRect(val x: Int, val y: Int, val w: Int, val h: Int)
++
++    /** A top-left rectangle in pixels, clamped and flipped to GL's bottom-left texture origin */
++    private fun glRect(r: FloatArray, i: Int): IntRect {
++        val x0 = r[i].toInt().coerceIn(0, texW)
++        val y0 = r[i + 1].toInt().coerceIn(0, texH)
++        val x1 = (r[i] + r[i + 2]).toInt().coerceIn(0, texW)
++        val y1 = (r[i + 1] + r[i + 3]).toInt().coerceIn(0, texH)
++        return IntRect(x0, texH - y1, x1 - x0, y1 - y0)
++    }
++
++    // ---- Hitboxes and health indicators ----
++
++    private fun buildWorld(): Int {
++        worldLines.clear()
++        worldQuads.clear()
++        val showBoxes = PolyPlusConfig.hitboxesOverlay && !RecordingMc.reducedDebug()
++        val showHealth = PolyPlusConfig.healthIndicators
++        val playersOnly = PolyPlusConfig.healthIndicatorsPlayersOnly
++        // The camera's right and up, from the rotation the world was drawn with
++        val rx = view.m00(); val ry = view.m10(); val rz = view.m20()
++        val ux = view.m01(); val uy = view.m11(); val uz = view.m21()
++        RecordingMc.forEachEntity(partialTick, detached) { x0, y0, z0, x1, y1, z1, living, player, health, maxHealth, absorption ->
++            val cx = (x0 + x1) / 2 - cam[0]
++            val cz = (z0 + z1) / 2 - cam[2]
++            val dist2 = cx * cx + cz * cz
++            if (showBoxes && dist2 < 64.0 * 64.0) box(x0 - cam[0], y0 - cam[1], z0 - cam[2], x1 - cam[0], y1 - cam[1], z1 - cam[2])
++            if (showHealth && living && maxHealth > 0f && (!playersOnly || player) && dist2 < 48.0 * 48.0) {
++                healthBar(cx.toFloat(), (y1 - cam[1] + 0.35).toFloat(), cz.toFloat(), health, maxHealth, absorption, rx, ry, rz, ux, uy, uz)
++            }
++        }
++        return worldLines.size + worldQuads.size
++    }
++
++    private fun box(x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double) {
++        val a = x0.toFloat(); val b = y0.toFloat(); val c = z0.toFloat()
++        val d = x1.toFloat(); val e = y1.toFloat(); val f = z1.toFloat()
++        val corners = arrayOf(
++            floatArrayOf(a, b, c), floatArrayOf(d, b, c), floatArrayOf(d, b, f), floatArrayOf(a, b, f),
++            floatArrayOf(a, e, c), floatArrayOf(d, e, c), floatArrayOf(d, e, f), floatArrayOf(a, e, f),
++        )
++        val edges = intArrayOf(0, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4, 0, 4, 1, 5, 2, 6, 3, 7)
++        for (i in edges) line(corners[i][0], corners[i][1], corners[i][2], 1f, 1f, 1f, 1f)
++    }
++
++    private val worldLines = ArrayList<Float>()
++    private val worldQuads = ArrayList<Float>()
++    private val hudQuads = ArrayList<Float>()
++
++    private fun line(x: Float, y: Float, z: Float, r: Float, g: Float, b: Float, a: Float) {
++        worldLines += listOf(x, y, z, r, g, b, a)
++    }
++
++    private fun quad(
++        cx: Float, cy: Float, cz: Float, left: Float, bottom: Float, width: Float, height: Float,
++        rx: Float, ry: Float, rz: Float, ux: Float, uy: Float, uz: Float, r: Float, g: Float, b: Float, a: Float,
++    ) {
++        fun corner(sx: Float, sy: Float) {
++            worldQuads += listOf(cx + rx * sx + ux * sy, cy + ry * sx + uy * sy, cz + rz * sx + uz * sy, r, g, b, a)
++        }
++        val l = left; val rr = left + width; val bt = bottom; val t = bottom + height
++        corner(l, bt); corner(rr, bt); corner(rr, t)
++        corner(l, bt); corner(rr, t); corner(l, t)
++    }
++
++    private fun healthBar(
++        x: Float, y: Float, z: Float, health: Float, maxHealth: Float, absorption: Float,
++        rx: Float, ry: Float, rz: Float, ux: Float, uy: Float, uz: Float,
++    ) {
++        val width = 0.8f
++        val height = 0.08f
++        val pct = (health / maxHealth).coerceIn(0f, 1f)
++        quad(x, y, z, -width / 2 - 0.02f, -0.02f, width + 0.04f, height + 0.04f, rx, ry, rz, ux, uy, uz, 0f, 0f, 0f, 0.6f)
++        val red = if (pct > 0.5f) (1f - pct) * 2f else 1f
++        val green = if (pct > 0.5f) 1f else pct * 2f
++        quad(x, y, z, -width / 2, 0f, width * pct, height, rx, ry, rz, ux, uy, uz, red, green, 0.15f, 1f)
++        if (absorption > 0f) {
++            val extra = (absorption / maxHealth).coerceIn(0f, 1f) * width
++            quad(x, y, z, -width / 2, height * 0.6f, extra, height * 0.4f, rx, ry, rz, ux, uy, uz, 1f, 0.8f, 0.1f, 1f)
++        }
++        // The number above the bar, in a small pixel font
++        val text = Math.round(health + absorption).toString()
++        val pixel = 0.035f
++        val textWidth = (text.length * 4 - 1) * pixel
++        var penX = -textWidth / 2
++        val baseY = height + 0.05f
++        for (ch in text) {
++            val glyph = DIGITS[ch - '0']
++            for (row in 0 until 5) for (col in 0 until 3) {
++                if (glyph[row * 3 + col] == '#') {
++                    val px = penX + col * pixel
++                    val py = baseY + (4 - row) * pixel
++                    quad(x, y, z, px + pixel * 0.25f, py - pixel * 0.25f, pixel, pixel, rx, ry, rz, ux, uy, uz, 0f, 0f, 0f, 0.8f)
++                    quad(x, y, z, px, py, pixel, pixel, rx, ry, rz, ux, uy, uz, 1f, 1f, 1f, 1f)
++                }
++            }
++            penX += 4 * pixel
++        }
++    }
++
++    private val DIGITS = arrayOf(
++        "####.##.##.####", "..#..#..#..#..#", "###..#####..###", "###..####..####", "#.##.####..#..#",
++        "####..###..####", "####..####.####", "###..#..#..#..#", "####.#####.####", "####.####..####",
++    )
++
++    // ---- Drawing the overlay window ----
++
++    private fun drawOverlay(rects: FloatArray, geometry: Int) {
++        val mainCtx = GLFW.glfwGetCurrentContext()
++        val mainCaps = GL.getCapabilities()
++        val mainFence = GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
++        GL11C.glFlush()
++        GLFW.glfwMakeContextCurrent(window)
++        GL.setCapabilities(overlayCaps)
++        try {
++            GL32C.glWaitSync(mainFence, 0, GL32C.GL_TIMEOUT_IGNORED)
++            val (ow, oh) = framebufferSize(window)
++            GL11C.glViewport(0, 0, ow, oh)
++            GL11C.glClearColor(0f, 0f, 0f, 0f)
++            GL11C.glClear(GL11C.GL_COLOR_BUFFER_BIT)
++            GL11C.glDisable(GL11C.GL_DEPTH_TEST)
++            GL11C.glDisable(GL11C.GL_CULL_FACE)
++            GL11C.glEnable(GL11C.GL_BLEND)
++            GL11C.glBlendFunc(GL11C.GL_ONE, GL11C.GL_ONE_MINUS_SRC_ALPHA)
++            GL20C.glUseProgram(program)
++            GL30C.glBindVertexArray(vao)
++            GL20C.glUniform2f(uOverlaySize, ow.toFloat(), oh.toFloat())
++            GL20C.glUniform2i(uMainSize, texW, texH)
++            GL13C_active(0); GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, fullTex)
++            GL13C_active(1); GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, cleanTex)
++            GL13C_active(2); GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, depthTex)
++            GL13C_active(0)
++
++            if (rects.isNotEmpty()) {
++                // Pass 1: the HUD pixels, inside the areas set to Overlay
++                hudQuads.clear()
++                for (i in rects.indices step 4) {
++                    val x0 = rects[i] / texW * 2f - 1f
++                    val x1 = (rects[i] + rects[i + 2]) / texW * 2f - 1f
++                    val y0 = 1f - (rects[i + 1] + rects[i + 3]) / texH * 2f
++                    val y1 = 1f - rects[i + 1] / texH * 2f
++                    for (p in arrayOf(floatArrayOf(x0, y0), floatArrayOf(x1, y0), floatArrayOf(x1, y1), floatArrayOf(x0, y0), floatArrayOf(x1, y1), floatArrayOf(x0, y1))) {
++                        hudQuads += listOf(p[0], p[1], 0f, 1f, 1f, 1f, 1f)
++                    }
++                }
++                GL20C.glUniform1i(uMode, 0)
++                GL20C.glUniform1i(uUseDepth, 0)
++                uploadMatrix(Matrix4f())
++                drawList(hudQuads, GL11C.GL_TRIANGLES)
++            }
++
++            if (geometry > 0) {
++                // Pass 2: hitboxes and health bars in the world, hidden behind walls like the game
++                GL20C.glUniform1i(uMode, 1)
++                GL20C.glUniform1i(uUseDepth, 1)
++                uploadMatrix(proj.mul(view, mvp))
++                drawList(worldQuads, GL11C.GL_TRIANGLES)
++                drawList(worldLines, GL11C.GL_LINES)
++            }
++
++            GL30C.glBindVertexArray(0)
++            GL20C.glUseProgram(0)
++            GLFW.glfwSwapBuffers(window)
++            overlayFence = GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
++            GL11C.glFlush()
++        } finally {
++            GLFW.glfwMakeContextCurrent(mainCtx)
++            GL.setCapabilities(mainCaps)
++            GL32C.glDeleteSync(mainFence)
++        }
++    }
++
++    private fun GL13C_active(unit: Int) = org.lwjgl.opengl.GL13C.glActiveTexture(org.lwjgl.opengl.GL13C.GL_TEXTURE0 + unit)
++
++    private fun uploadMatrix(m: Matrix4f) {
++        m.get(matrixBuffer)
++        GL20C.glUniformMatrix4fv(uMvp, false, matrixBuffer)
++    }
++
++    private fun drawList(list: List<Float>, mode: Int) {
++        if (list.isEmpty()) return
++        if (vertices.capacity() < list.size) {
++            MemoryUtil.memFree(vertices)
++            vertices = MemoryUtil.memAllocFloat(list.size * 2)
++        }
++        vertices.clear()
++        for (v in list) vertices.put(v)
++        vertices.flip()
++        GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, vbo)
++        GL15C.glBufferData(GL15C.GL_ARRAY_BUFFER, vertices, GL15C.GL_STREAM_DRAW)
++        GL11C.glDrawArrays(mode, 0, list.size / FLOATS_PER_VERTEX)
++    }
++
++    private fun waitForOverlay() {
++        if (overlayFence == 0L) return
++        GL32C.glWaitSync(overlayFence, 0, GL32C.GL_TIMEOUT_IGNORED)
++        GL32C.glDeleteSync(overlayFence)
++        overlayFence = 0L
++    }
++
++    private fun copy(src: Int, dst: Int, sx: Int, sy: Int, w: Int, h: Int, dx: Int, dy: Int) {
++        if (useArbCopy) {
++            ARBCopyImage.glCopyImageSubData(src, GL11C.GL_TEXTURE_2D, 0, sx, sy, 0, dst, GL11C.GL_TEXTURE_2D, 0, dx, dy, 0, w, h, 1)
++        } else {
++            GL43C.glCopyImageSubData(src, GL11C.GL_TEXTURE_2D, 0, sx, sy, 0, dst, GL11C.GL_TEXTURE_2D, 0, dx, dy, 0, w, h, 1)
++        }
++    }
++
++    private fun sizeMatches(): Boolean = texW == RecordingMc.mainWidth() && texH == RecordingMc.mainHeight()
++
++    // ---- The window ----
++
++    private fun ensureWindow(): Boolean {
++        val main = RecordingMc.windowHandle()
++        if (main == 0L) return false
++        if (window == 0L) {
++            val caps = GL.getCapabilities()
++            if (!caps.OpenGL43 && !(caps.GL_ARB_copy_image && (caps.OpenGL42 || caps.GL_ARB_texture_storage))) {
++                fail("your graphics driver doesn't support OpenGL 4.3")
++                return false
++            }
++            useArbCopy = !caps.OpenGL43
++            useArbStorage = !caps.OpenGL42
++            createWindow(main)
++            if (window == 0L) return false
++        }
++        val w = RecordingMc.mainWidth()
++        val h = RecordingMc.mainHeight()
++        if (w != texW || h != texH) resizeTextures(w, h)
++        applyExclusion()
++        return true
++    }
++
++    private fun createWindow(main: Long) {
++        val major = GLFW.glfwGetWindowAttrib(main, GLFW.GLFW_CONTEXT_VERSION_MAJOR)
++        val minor = GLFW.glfwGetWindowAttrib(main, GLFW.GLFW_CONTEXT_VERSION_MINOR)
++        val profile = GLFW.glfwGetWindowAttrib(main, GLFW.GLFW_OPENGL_PROFILE)
++        val forward = GLFW.glfwGetWindowAttrib(main, GLFW.GLFW_OPENGL_FORWARD_COMPAT)
++        GLFW.glfwDefaultWindowHints()
++        GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MAJOR, major)
++        GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MINOR, minor)
++        GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_PROFILE, profile)
++        GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_FORWARD_COMPAT, forward)
++        GLFW.glfwWindowHint(GLFW.GLFW_TRANSPARENT_FRAMEBUFFER, GLFW.GLFW_TRUE)
++        GLFW.glfwWindowHint(GLFW.GLFW_ALPHA_BITS, 8)
++        GLFW.glfwWindowHint(GLFW.GLFW_DECORATED, GLFW.GLFW_FALSE)
++        GLFW.glfwWindowHint(GLFW.GLFW_FLOATING, GLFW.GLFW_TRUE)
++        GLFW.glfwWindowHint(GLFW.GLFW_RESIZABLE, GLFW.GLFW_FALSE)
++        GLFW.glfwWindowHint(GLFW.GLFW_FOCUSED, GLFW.GLFW_FALSE)
++        GLFW.glfwWindowHint(GLFW.GLFW_FOCUS_ON_SHOW, GLFW.GLFW_FALSE)
++        GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_FALSE)
++        val (w, h) = windowSize(main)
++        window = GLFW.glfwCreateWindow(maxOf(w, 1), maxOf(h, 1), "Hippo Client overlay", 0L, main)
++        GLFW.glfwDefaultWindowHints()
++        if (window == 0L) {
++            fail("the overlay window couldn't be created")
++            return
++        }
++        val passthrough = runCatching { GLFW.glfwSetWindowAttrib(window, GLFW.GLFW_MOUSE_PASSTHROUGH, GLFW.GLFW_TRUE); true }.getOrDefault(false)
++        Win32.prepare(GLFWNativeWin32.glfwGetWin32Window(window), !passthrough)
++
++        val mainCtx = GLFW.glfwGetCurrentContext()
++        val mainCaps = GL.getCapabilities()
++        GLFW.glfwMakeContextCurrent(window)
++        try {
++            overlayCaps = GL.createCapabilities()
++            GLFW.glfwSwapInterval(0)
++            createProgram()
++            vao = GL30C.glGenVertexArrays()
++            vbo = GL15C.glGenBuffers()
++            GL30C.glBindVertexArray(vao)
++            GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, vbo)
++            GL20C.glEnableVertexAttribArray(0)
++            GL20C.glVertexAttribPointer(0, 3, GL11C.GL_FLOAT, false, FLOATS_PER_VERTEX * 4, 0L)
++            GL20C.glEnableVertexAttribArray(1)
++            GL20C.glVertexAttribPointer(1, 4, GL11C.GL_FLOAT, false, FLOATS_PER_VERTEX * 4, 12L)
++            GL30C.glBindVertexArray(0)
++            colorFormat = formatOf(RecordingMc.mainTextureId(true))
++            depthFormat = formatOf(RecordingMc.mainTextureId(false))
++        } finally {
++            GLFW.glfwMakeContextCurrent(mainCtx)
++            GL.setCapabilities(mainCaps)
++        }
++        LOGGER.info("Recording overlay window created")
++    }
++
++    /** The internal format of one of the game's textures, read in the overlay's own context */
++    private fun formatOf(id: Int): Int {
++        if (id == 0) return 0
++        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, id)
++        val format = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_INTERNAL_FORMAT)
++        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, 0)
++        return format
++    }
++
++    private fun resizeTextures(w: Int, h: Int) {
++        if (w <= 0 || h <= 0 || colorFormat == 0) return
++        val mainCtx = GLFW.glfwGetCurrentContext()
++        val mainCaps = GL.getCapabilities()
++        GLFW.glfwMakeContextCurrent(window)
++        GL.setCapabilities(overlayCaps)
++        try {
++            for (t in intArrayOf(cleanTex, fullTex, depthTex)) if (t != 0) GL11C.glDeleteTextures(t)
++            cleanTex = texture(colorFormat, w, h)
++            fullTex = texture(colorFormat, w, h)
++            depthTex = if (depthFormat != 0) texture(depthFormat, w, h) else 0
++            texW = w
++            texH = h
++            cleanFrame = false
++            depthFrame = false
++        } finally {
++            GLFW.glfwMakeContextCurrent(mainCtx)
++            GL.setCapabilities(mainCaps)
++        }
++    }
++
++    private fun texture(format: Int, w: Int, h: Int): Int {
++        val id = GL11C.glGenTextures()
++        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, id)
++        GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST)
++        GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST)
++        if (useArbStorage) org.lwjgl.opengl.ARBTextureStorage.glTexStorage2D(GL11C.GL_TEXTURE_2D, 1, format, w, h)
++        else org.lwjgl.opengl.GL42C.glTexStorage2D(GL11C.GL_TEXTURE_2D, 1, format, w, h)
++        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, 0)
++        return id
++    }
++
++    private fun createProgram() {
++        val vs = shader(GL20C.GL_VERTEX_SHADER, """
++            #version 150
++            in vec3 aPos;
++            in vec4 aCol;
++            uniform mat4 uMvp;
++            out vec4 vCol;
++            void main() { vCol = aCol; gl_Position = uMvp * vec4(aPos, 1.0); }
++        """.trimIndent())
++        val fs = shader(GL20C.GL_FRAGMENT_SHADER, """
++            #version 150
++            uniform int uMode;
++            uniform int uUseDepth;
++            uniform vec2 uOverlaySize;
++            uniform ivec2 uMainSize;
++            uniform sampler2D uFull;
++            uniform sampler2D uClean;
++            uniform sampler2D uDepth;
++            in vec4 vCol;
++            out vec4 outColor;
++            void main() {
++                vec2 uv = gl_FragCoord.xy / uOverlaySize;
++                ivec2 t = clamp(ivec2(uv * vec2(uMainSize)), ivec2(0), uMainSize - ivec2(1));
++                if (uMode == 0) {
++                    vec4 full = texelFetch(uFull, t, 0);
++                    vec4 clean = texelFetch(uClean, t, 0);
++                    vec3 d = abs(full.rgb - clean.rgb);
++                    if (max(d.r, max(d.g, d.b)) < 0.012) discard;
++                    outColor = vec4(full.rgb, 1.0);
++                } else {
++                    if (uUseDepth == 1) {
++                        float scene = texelFetch(uDepth, t, 0).r;
++                        if (gl_FragCoord.z > scene + 0.00005) discard;
++                    }
++                    outColor = vec4(vCol.rgb * vCol.a, vCol.a);
++                }
++            }
++        """.trimIndent())
++        program = GL20C.glCreateProgram()
++        GL20C.glAttachShader(program, vs)
++        GL20C.glAttachShader(program, fs)
++        GL20C.glBindAttribLocation(program, 0, "aPos")
++        GL20C.glBindAttribLocation(program, 1, "aCol")
++        GL30C.glBindFragDataLocation(program, 0, "outColor")
++        GL20C.glLinkProgram(program)
++        if (GL20C.glGetProgrami(program, GL20C.GL_LINK_STATUS) == 0) error("overlay shader didn't link: " + GL20C.glGetProgramInfoLog(program))
++        GL20C.glDeleteShader(vs)
++        GL20C.glDeleteShader(fs)
++        GL20C.glUseProgram(program)
++        uMode = GL20C.glGetUniformLocation(program, "uMode")
++        uMvp = GL20C.glGetUniformLocation(program, "uMvp")
++        uOverlaySize = GL20C.glGetUniformLocation(program, "uOverlaySize")
++        uMainSize = GL20C.glGetUniformLocation(program, "uMainSize")
++        uUseDepth = GL20C.glGetUniformLocation(program, "uUseDepth")
++        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "uFull"), 0)
++        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "uClean"), 1)
++        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "uDepth"), 2)
++        GL20C.glUseProgram(0)
++    }
++
++    private fun shader(type: Int, source: String): Int {
++        val id = GL20C.glCreateShader(type)
++        GL20C.glShaderSource(id, source)
++        GL20C.glCompileShader(id)
++        if (GL20C.glGetShaderi(id, GL20C.GL_COMPILE_STATUS) == 0) error("overlay shader didn't compile: " + GL20C.glGetShaderInfoLog(id))
++        return id
++    }
++
++    /** Keep the overlay exactly over the game, and only while the game is in front */
++    private fun syncWindow() {
++        val main = RecordingMc.windowHandle()
++        val (x, y) = windowPos(main)
++        val (w, h) = windowSize(main)
++        if (x != lastX || y != lastY) {
++            GLFW.glfwSetWindowPos(window, x, y)
++            lastX = x
++            lastY = y
++        }
++        if (w != lastW || h != lastH) {
++            GLFW.glfwSetWindowSize(window, maxOf(w, 1), maxOf(h, 1))
++            lastW = w
++            lastH = h
++        }
++        val visible = GLFW.glfwGetWindowAttrib(main, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE &&
++            GLFW.glfwGetWindowAttrib(main, GLFW.GLFW_ICONIFIED) == GLFW.GLFW_FALSE
++        if (visible != shown) {
++            if (visible) GLFW.glfwShowWindow(window) else GLFW.glfwHideWindow(window)
++            shown = visible
++        }
++    }
++
++    private fun applyExclusion() {
++        val want = PolyPlusConfig.recordingOverlay
++        if (excluded == want) return
++        val ok = Win32.exclude(GLFWNativeWin32.glfwGetWin32Window(window), if (want) WDA_EXCLUDEFROMCAPTURE else WDA_NONE)
++        excluded = want
++        if (want && !ok && !warnedExclusion) {
++            warnedExclusion = true
++            LOGGER.warn("Windows refused to hide the overlay from capture; it needs Windows 10 version 2004 or later")
++            runCatching {
++                Notifications.warning("Recording overlay", "This version of Windows can't hide the overlay from recordings, so overlay items will be recorded.")
++            }
++        }
++    }
++
++    /** Nothing can be drawn over exclusive fullscreen, so switch to borderless while the overlay is on */
++    private fun updateFullscreen() {
++        val main = RecordingMc.windowHandle()
++        if (main == 0L) return
++        val want = PolyPlusConfig.recordingOverlay && PolyPlusConfig.overlayBorderlessFullscreen
++        if (want && RecordingMc.isFullscreen()) {
++            val monitor = GLFW.glfwGetWindowMonitor(main)
++            if (monitor != 0L) {
++                val mode = GLFW.glfwGetVideoMode(monitor) ?: return
++                val (mx, my) = MemoryStack.stackPush().use { stack ->
++                    val px = stack.mallocInt(1)
++                    val py = stack.mallocInt(1)
++                    GLFW.glfwGetMonitorPos(monitor, px, py)
++                    px.get(0) to py.get(0)
++                }
++                GLFW.glfwSetWindowAttrib(main, GLFW.GLFW_DECORATED, GLFW.GLFW_FALSE)
++                GLFW.glfwSetWindowMonitor(main, 0L, mx, my, mode.width(), mode.height(), GLFW.GLFW_DONT_CARE)
++                borderless = true
++            }
++        } else if (borderless && !RecordingMc.isFullscreen()) {
++            restoreBorder()
++        }
++    }
++
++    private fun restoreBorder() {
++        if (!borderless) return
++        val main = RecordingMc.windowHandle()
++        if (main != 0L) GLFW.glfwSetWindowAttrib(main, GLFW.GLFW_DECORATED, GLFW.GLFW_TRUE)
++        borderless = false
++    }
++
++    private fun close() {
++        if (window == 0L) return
++        val mainCtx = GLFW.glfwGetCurrentContext()
++        val mainCaps = GL.getCapabilities()
++        GLFW.glfwMakeContextCurrent(window)
++        GL.setCapabilities(overlayCaps)
++        runCatching {
++            for (t in intArrayOf(cleanTex, fullTex, depthTex)) if (t != 0) GL11C.glDeleteTextures(t)
++            if (vbo != 0) GL15C.glDeleteBuffers(vbo)
++            if (vao != 0) GL30C.glDeleteVertexArrays(vao)
++            if (program != 0) GL20C.glDeleteProgram(program)
++        }
++        GLFW.glfwMakeContextCurrent(mainCtx)
++        GL.setCapabilities(mainCaps)
++        if (overlayFence != 0L) {
++            GL32C.glDeleteSync(overlayFence)
++            overlayFence = 0L
++        }
++        GLFW.glfwDestroyWindow(window)
++        window = 0L
++        overlayCaps = null
++        cleanTex = 0; fullTex = 0; depthTex = 0; vbo = 0; vao = 0; program = 0
++        texW = 0; texH = 0
++        shown = false
++        excluded = null
++        lastX = Int.MIN_VALUE; lastY = Int.MIN_VALUE; lastW = -1; lastH = -1
++    }
++
++    private fun fail(reason: String) {
++        failed = true
++        LOGGER.warn("Recording overlay turned off: {}", reason)
++        runCatching { Notifications.warning("Recording overlay", "The recording overlay can't run: $reason.") }
++    }
++
++    // ---- Small helpers ----
++
++    private fun isProjection(m: Matrix4f): Boolean = kotlin.math.abs(m.m23() + 1f) < 0.01f && kotlin.math.abs(m.m33()) < 0.01f
++
++    private val irisApi by lazy {
++        runCatching {
++            val api = Class.forName("net.irisshaders.iris.api.v0.IrisApi")
++            val instance = api.getMethod("getInstance").invoke(null)
++            val inUse = api.getMethod("isShaderPackInUse")
++            instance to inUse
++        }.getOrNull()
++    }
++
++    /** With a shader pack the game's depth isn't where we read it, and drawing anyway would show entities through walls */
++    private fun shadersInUse(): Boolean {
++        val (instance, inUse) = irisApi ?: return false
++        return runCatching { inUse.invoke(instance) as Boolean }.getOrDefault(true)
++    }
++
++    private fun windowPos(handle: Long): Pair<Int, Int> = MemoryStack.stackPush().use { stack ->
++        val x = stack.mallocInt(1)
++        val y = stack.mallocInt(1)
++        GLFW.glfwGetWindowPos(handle, x, y)
++        x.get(0) to y.get(0)
++    }
++
++    private fun windowSize(handle: Long): Pair<Int, Int> = MemoryStack.stackPush().use { stack ->
++        val w = stack.mallocInt(1)
++        val h = stack.mallocInt(1)
++        GLFW.glfwGetWindowSize(handle, w, h)
++        w.get(0) to h.get(0)
++    }
++
++    private fun framebufferSize(handle: Long): Pair<Int, Int> = MemoryStack.stackPush().use { stack ->
++        val w = stack.mallocInt(1)
++        val h = stack.mallocInt(1)
++        GLFW.glfwGetFramebufferSize(handle, w, h)
++        w.get(0) to h.get(0)
++    }
++
++    /** The Windows calls GLFW doesn't cover, through the JNA that ships with Minecraft */
++    private object Win32 {
++        private interface User32 : com.sun.jna.Library {
++            fun SetWindowDisplayAffinity(hwnd: com.sun.jna.Pointer, affinity: Int): Boolean
++            fun GetWindowLongPtrW(hwnd: com.sun.jna.Pointer, index: Int): Long
++            fun SetWindowLongPtrW(hwnd: com.sun.jna.Pointer, index: Int, value: Long): Long
++            fun SetLayeredWindowAttributes(hwnd: com.sun.jna.Pointer, key: Int, alpha: Byte, flags: Int): Boolean
++            fun SetWindowPos(hwnd: com.sun.jna.Pointer, after: com.sun.jna.Pointer?, x: Int, y: Int, cx: Int, cy: Int, flags: Int): Boolean
++        }
++
++        private val user32: User32? by lazy { runCatching { com.sun.jna.Native.load("user32", User32::class.java) }.getOrNull() }
++
++        private const val GWL_EXSTYLE = -20
++        private const val WS_EX_TRANSPARENT = 0x20L
++        private const val WS_EX_TOOLWINDOW = 0x80L
++        private const val WS_EX_APPWINDOW = 0x40000L
++        private const val WS_EX_LAYERED = 0x80000L
++        private const val WS_EX_NOACTIVATE = 0x08000000L
++
++        /** Keep it out of the taskbar and Alt+Tab, never focused, and clicks go to the game */
++        fun prepare(hwnd: Long, addPassthrough: Boolean) {
++            val api = user32 ?: return
++            if (hwnd == 0L) return
++            val pointer = com.sun.jna.Pointer(hwnd)
++            var style = api.GetWindowLongPtrW(pointer, GWL_EXSTYLE)
++            style = (style or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE or WS_EX_TRANSPARENT) and WS_EX_APPWINDOW.inv()
++            if (addPassthrough) style = style or WS_EX_LAYERED
++            api.SetWindowLongPtrW(pointer, GWL_EXSTYLE, style)
++            if (addPassthrough) api.SetLayeredWindowAttributes(pointer, 0, 255.toByte(), 2)
++            // SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
++            api.SetWindowPos(pointer, null, 0, 0, 0, 0, 0x0002 or 0x0001 or 0x0004 or 0x0010 or 0x0020)
++        }
++
++        fun exclude(hwnd: Long, affinity: Int): Boolean {
++            val api = user32 ?: return false
++            if (hwnd == 0L) return false
++            return api.SetWindowDisplayAffinity(com.sun.jna.Pointer(hwnd), affinity)
++        }
++    }
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/social/DiscordLink.kt b/src/main/kotlin/org/polyfrost/polyplus/client/social/DiscordLink.kt
 index 9ca3255..7c06a43 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/social/DiscordLink.kt
@@ -15179,21 +16242,27 @@ zFf^d07;P!_uG#lHu;!+nvE$z$0BEKLN^elZQnrJE5<Z9e`BF-~zjzX@GZ+A}9s_S1
 g^j@KcNvaMFgs<mW*Wi2~002N$QA?pz&Mff%0lWAOr~m)}
 
 diff --git a/src/main/resources/mixins.polyplus.json b/src/main/resources/mixins.polyplus.json
-index 1f684ee..394c8e9 100644
+index 1f684ee..6ba086d 100644
 --- a/src/main/resources/mixins.polyplus.json
 +++ b/src/main/resources/mixins.polyplus.json
-@@ -189,6 +189,10 @@
+@@ -189,6 +189,16 @@
      //"client.MixinSoundsScreen",
      "client.MixinScreenWatermark",
      //? if > 1.8.9
 +    "client.MixinInventoryBackground",
++    //? if > 1.8.9
++    "client.MixinRecordingLevelRenderer",
++    //? if > 1.8.9
++    "client.MixinRecordingGameRenderer",
++    //? if > 1.8.9
++    "client.MixinRecordingRenderTarget",
 +    //? if > 1.8.9
 +    "client.NativeImagePixelsAccessor",
 +    //? if > 1.8.9
      "client.MixinWatermarkMouse",
      "client.MixinServerSelectionList",
      //? if = 1.8.9
-@@ -385,6 +389,7 @@
+@@ -385,6 +395,7 @@
      "compat.spatialgui.MixinSpatialGUIClient",
      //? if > 1.8.9
      "compat.fabric.MixinClientPlayNetworkAddon",

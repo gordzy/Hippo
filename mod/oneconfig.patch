@@ -31,10 +31,22 @@ index 0dc7fcc..1926221 100644
 +[bundles]
 \ No newline at end of file
 diff --git a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
-index 9a535b7..a6b4bb0 100644
+index 9a535b7..c399399 100644
 --- a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
 +++ b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/Hud.kt
-@@ -1533,7 +1533,7 @@ public fun getPoppinsFontName(): String {
+@@ -972,6 +972,11 @@ public open fun onEditorDragEnd() {}
+     public open var hidden: Boolean get() = _hidden.value; set(v) { _hidden.put(v) }
+ 
+     private var _locked: MutableState<Boolean> = mutableStateOf(false)
++
++    private var _overlay: MutableState<Boolean> = mutableStateOf(false)
++
++    /** Hippo Client: drawn in the recording overlay (seen by the player, hidden from recordings) */
++    public open var overlay: Boolean get() = _overlay.value; set(v) { _overlay.value = v }
+     public open var locked: Boolean get() = _locked.value; set(v) { _locked.value = v }
+ 
+     internal open val persistOwnState: Boolean get() = true
+@@ -1533,7 +1538,7 @@ public fun getPoppinsFontName(): String {
          return if (textItalic) "$base-italic" else base
      }
  
@@ -43,7 +55,7 @@ index 9a535b7..a6b4bb0 100644
      public var showBackground: Boolean get() = _showBackground.value; set(v) { _showBackground.put(v) }
  
      private var _bgColor: MutableState<Int> = mutableStateOf(0x80000000.toInt())
-@@ -1545,7 +1545,7 @@ public fun getPoppinsFontName(): String {
+@@ -1545,7 +1550,7 @@ public fun getPoppinsFontName(): String {
      private var _bgChromaSpeed: MutableState<Float> = mutableStateOf(1f)
      public var bgChromaSpeed: Float get() = _bgChromaSpeed.value; set(v) { _bgChromaSpeed.put(v) }
  
@@ -52,7 +64,7 @@ index 9a535b7..a6b4bb0 100644
      public var bgRadius: Float get() = _bgRadius.value; set(v) { _bgRadius.put(v) }
  
      private var _mergeBackground: MutableState<Boolean> = mutableStateOf(true)
-@@ -1607,13 +1607,13 @@ public fun getPoppinsFontName(): String {
+@@ -1607,13 +1612,13 @@ public fun getPoppinsFontName(): String {
      private var _textChromaSpeed: MutableState<Float> = mutableStateOf(1f)
      public var textChromaSpeed: Float get() = _textChromaSpeed.value; set(v) { _textChromaSpeed.value = v }
  
@@ -68,6 +80,55 @@ index 9a535b7..a6b4bb0 100644
      public var shadowColor: Int get() = _shadowColor.value; set(v) { _shadowColor.value = v }
  
      private var _shadowChroma: MutableState<Boolean> = mutableStateOf(false)
+@@ -2057,6 +2062,7 @@ internal fun build(with: Tree? = null): Hud {
+             if (out.persistOwnState) {
+                 tree["hidden"] = ktProperty(out::hidden).apply { addDisplayCondition(hideFromConfigUi) }
+                 tree["locked"] = ktProperty(out::locked).apply { addDisplayCondition(hideFromConfigUi) }
++                tree["overlay"] = ktProperty(out::overlay).apply { addDisplayCondition(hideFromConfigUi) }
+                 tree["section"] = ktProperty(out::section).apply { addDisplayCondition(hideFromConfigUi) }
+                 tree["relativeX"] = ktProperty(out::relativeX).apply { addDisplayCondition(hideFromConfigUi) }
+                 tree["relativeY"] = ktProperty(out::relativeY).apply { addDisplayCondition(hideFromConfigUi) }
+@@ -2441,6 +2447,7 @@ override fun clone(): Hud = (super.clone() as Hud).apply {
+         _borderSize = mutableStateOf(this@Hud._borderSize.value)
+         _hidden = mutableStateOf(this@Hud.hidden)
+         _locked = mutableStateOf(this@Hud.locked)
++        _overlay = mutableStateOf(this@Hud.overlay)
+         clonedKeybinds = ArrayList()
+         deepCopyHudOptions(this, this@Hud)
+         onCloned()
+diff --git a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/HudManager.kt b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/HudManager.kt
+index a59a578..56ee11b 100644
+--- a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/HudManager.kt
++++ b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/HudManager.kt
+@@ -1411,6 +1411,28 @@ public fun beginFrame(screenWidth: Float, screenHeight: Float, beforeDirtyCheck:
+ 
+     private fun drawScale(): Float = viewport?.scale ?: Platform.compatibility().options().guiScale
+ 
++    /**
++     * Hippo Client: where the HUDs ticked "Overlay" were drawn this frame, as x, y, width, height in
++     * framebuffer pixels from the top left, four floats per HUD
++     */
++    @JvmStatic
++    public fun overlayRects(): FloatArray {
++        val huds = drawnHuds.filter { it.overlay && !it.hidden }
++        if (huds.isEmpty()) return FloatArray(0)
++        val scale = drawScale()
++        val vp = viewport
++        val ox = vp?.x ?: 0f
++        val oy = vp?.y ?: 0f
++        val out = FloatArray(huds.size * 4)
++        for ((i, hud) in huds.withIndex()) {
++            out[i * 4] = ox + hud.frameX * scale
++            out[i * 4 + 1] = oy + hud.frameY * scale
++            out[i * 4 + 2] = hud.scaledWidth * scale
++            out[i * 4 + 3] = hud.scaledHeight * scale
++        }
++        return out
++    }
++
+     private fun anyChromaGroup(): Boolean {
+         val groups = frameGroups
+         for (i in groups.indices) if (groups[i].chroma) return true
 diff --git a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/HudStyle.kt b/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/HudStyle.kt
 index 3172ac0..c974b77 100644
 --- a/modules/hud/src/main/kotlin/org/polyfrost/oneconfig/api/hud/v1/HudStyle.kt
@@ -322,6 +383,34 @@ index d47b3ff..01b1e07 100644
          Wordmark()
      }
  }
+diff --git a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/sections/Layout.kt b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/sections/Layout.kt
+index 2c9dc4c..0959a05 100644
+--- a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/sections/Layout.kt
++++ b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/hud/screens/sections/Layout.kt
+@@ -59,6 +59,7 @@ fun Layout(hud: Hud?, query: String) {
+ 
+     HudSettingsContent(hud) {
+         var locked by remember { mutableStateOf(hud.locked) }
++        var overlay by remember { mutableStateOf(hud.overlay) }
+         var staticWidth by remember { mutableStateOf(hud.staticWidth) }
+         var staticW by remember { mutableStateOf(hud.staticW) }
+         var staticH by remember { mutableStateOf(hud.staticH) }
+@@ -104,6 +105,15 @@ fun Layout(hud: Hud?, query: String) {
+                         if (!it.moved && it.scaled) Text(hudPanelText("reset_to_follow", "Reset position to follow it"), color = secondary, fontSize = PolyTheme.typography.small.fontSize)
+                     }
+                 }
++                HudSettingTarget(hud, "overlay") {
++                    ControlRow("Overlay") {
++                        org.polyfrost.design.ui.components.Checkbox(
++                            checked = overlay,
++                            onCheckedChange = { Snapshot.withMutableSnapshot { overlay = it; hud.overlay = it } },
++                            label = "Overlay",
++                        )
++                    }
++                }
+                 HudSettingTarget(hud, "locked") {
+                     SwitchRow(
+                         hudPanelText("lock_position", "Lock position"),
 diff --git a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt b/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt
 index b0a08c3..c31eccd 100644
 --- a/modules/internal/src/main/kotlin/org/polyfrost/oneconfig/internal/ui/screens/Mods.kt
