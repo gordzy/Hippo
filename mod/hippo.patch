@@ -100,6 +100,144 @@ index 0000000..c3a8a3f
 +//?} else {
 +/*public class MixinInventoryBackground {}
 +*///?}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorConnection.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorConnection.java
+new file mode 100644
+index 0000000..4022821
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorConnection.java
+@@ -0,0 +1,23 @@
++package org.polyfrost.polyplus.mixin.client;
++
++import net.minecraft.network.Connection;
++import org.spongepowered.asm.mixin.Mixin;
++//? if >= 1.21.10 && < 26.1 {
++/*import io.netty.channel.ChannelPipeline;
++import net.minecraft.network.protocol.PacketFlow;
++import org.polyfrost.polyplus.client.mirror.MirrorRelay;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++*///?}
++
++// Hippo Client mirror instance: watches the connection to the server so the mirror can be shown the same world
++@Mixin(Connection.class)
++public class MixinMirrorConnection {
++    //? if >= 1.21.10 && < 26.1 {
++    /*@Inject(method = "configurePacketHandler", at = @At("HEAD"), require = 0)
++    private void hippo$mirrorTap(ChannelPipeline pipeline, CallbackInfo ci) {
++        if (((Connection) (Object) this).getReceiving() == PacketFlow.CLIENTBOUND) MirrorRelay.onPipeline(pipeline);
++    }
++    *///?}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorGameRenderer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorGameRenderer.java
+new file mode 100644
+index 0000000..f048bcf
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorGameRenderer.java
+@@ -0,0 +1,21 @@
++package org.polyfrost.polyplus.mixin.client;
++
++import net.minecraft.client.renderer.GameRenderer;
++import org.spongepowered.asm.mixin.Mixin;
++//? if >= 1.21.10 && < 26.1 {
++/*import org.polyfrost.polyplus.client.mirror.Mirror;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++*///?}
++
++// Hippo Client mirror instance: shares the camera each frame, or follows the shared camera in the mirror
++@Mixin(GameRenderer.class)
++public class MixinMirrorGameRenderer {
++    //? if >= 1.21.10 && < 26.1 {
++    /*@Inject(method = "render", at = @At("HEAD"), require = 0)
++    private void hippo$mirrorCamera(CallbackInfo ci) {
++        Mirror.onFrame();
++    }
++    *///?}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorLocalPlayer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorLocalPlayer.java
+new file mode 100644
+index 0000000..7f7cf8e
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorLocalPlayer.java
+@@ -0,0 +1,21 @@
++package org.polyfrost.polyplus.mixin.client;
++
++import net.minecraft.client.player.LocalPlayer;
++import org.spongepowered.asm.mixin.Mixin;
++//? if >= 1.21.10 && < 26.1 {
++/*import org.polyfrost.polyplus.client.mirror.Mirror;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++*///?}
++
++// Hippo Client mirror instance: the mirror's player never moves by itself, it follows the game being played
++@Mixin(LocalPlayer.class)
++public class MixinMirrorLocalPlayer {
++    //? if >= 1.21.10 && < 26.1 {
++    /*@Inject(method = "aiStep", at = @At("HEAD"), cancellable = true, require = 0)
++    private void hippo$mirrorNoMovement(CallbackInfo ci) {
++        if (Mirror.isMirror()) ci.cancel();
++    }
++    *///?}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorPlayer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorPlayer.java
+new file mode 100644
+index 0000000..af09713
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorPlayer.java
+@@ -0,0 +1,22 @@
++package org.polyfrost.polyplus.mixin.client;
++
++import net.minecraft.world.entity.player.Player;
++import org.spongepowered.asm.mixin.Mixin;
++//? if >= 1.21.10 && < 26.1 {
++/*import net.minecraft.client.Minecraft;
++import org.polyfrost.polyplus.client.mirror.Mirror;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++*///?}
++
++// Hippo Client mirror instance: the mirror's player keeps the pose (sneaking, swimming) of the game being played
++@Mixin(Player.class)
++public class MixinMirrorPlayer {
++    //? if >= 1.21.10 && < 26.1 {
++    /*@Inject(method = "updatePlayerPose", at = @At("HEAD"), cancellable = true, require = 0)
++    private void hippo$mirrorKeepPose(CallbackInfo ci) {
++        if (Mirror.isMirror() && (Object) this == Minecraft.getInstance().player) ci.cancel();
++    }
++    *///?}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorSoundEngine.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorSoundEngine.java
+new file mode 100644
+index 0000000..97e18c3
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorSoundEngine.java
+@@ -0,0 +1,21 @@
++package org.polyfrost.polyplus.mixin.client;
++
++import net.minecraft.client.sounds.SoundEngine;
++import org.spongepowered.asm.mixin.Mixin;
++//? if >= 1.21.10 && < 26.1 {
++/*import org.polyfrost.polyplus.client.mirror.Mirror;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++*///?}
++
++// Hippo Client mirror instance: the mirror never starts its sound engine, so it costs nothing and never plays twice
++@Mixin(SoundEngine.class)
++public class MixinMirrorSoundEngine {
++    //? if >= 1.21.10 && < 26.1 {
++    /*@Inject(method = "reload", at = @At("HEAD"), cancellable = true, require = 0)
++    private void hippo$mirrorNoSound(CallbackInfo ci) {
++        if (Mirror.isMirror()) ci.cancel();
++    }
++    *///?}
++}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinRecordingGameRenderer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinRecordingGameRenderer.java
 new file mode 100644
 index 0000000..e48a9ac
@@ -271,6 +409,29 @@ index 0000000..7871d9f
 +//?} else {
 +/*public interface NativeImagePixelsAccessor {}
 +*///?}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/access/PacketDecoderAccessor.java b/src/main/java/org/polyfrost/polyplus/mixin/client/access/PacketDecoderAccessor.java
+new file mode 100644
+index 0000000..1ec4ecc
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/access/PacketDecoderAccessor.java
+@@ -0,0 +1,17 @@
++package org.polyfrost.polyplus.mixin.client.access;
++
++import net.minecraft.network.PacketDecoder;
++import org.spongepowered.asm.mixin.Mixin;
++//? if >= 1.21.10 && < 26.1 {
++/*import net.minecraft.network.ProtocolInfo;
++import org.spongepowered.asm.mixin.gen.Accessor;
++*///?}
++
++// Hippo Client mirror instance: which protocol a connection is reading, so its bytes can be shared
++@Mixin(PacketDecoder.class)
++public interface PacketDecoderAccessor {
++    //? if >= 1.21.10 && < 26.1 {
++    /*@Accessor("protocolInfo")
++    ProtocolInfo<?> hippoProtocolInfo();
++    *///?}
++}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/cosmetics/MixinCapeLayer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/cosmetics/MixinCapeLayer.java
 index 824bd50..bccc38c 100644
 --- a/src/main/java/org/polyfrost/polyplus/mixin/client/cosmetics/MixinCapeLayer.java
@@ -1611,19 +1772,24 @@ index 0000000..d95fd10
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/OneClientWindowTitle.kt b/src/main/kotlin/org/polyfrost/polyplus/client/OneClientWindowTitle.kt
-index 2ad81c8..b2bd049 100644
+index 2ad81c8..d7c8e2e 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/OneClientWindowTitle.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/OneClientWindowTitle.kt
-@@ -22,6 +22,8 @@ object OneClientWindowTitle {
+@@ -22,8 +22,12 @@ object OneClientWindowTitle {
  
      @JvmStatic
      fun apply(vanilla: String): String {
 +        //? if >= 1.21.11
 +        HippoWindowIcon.apply()
          vanillaTitle = vanilla
-         return if (enabled) title ?: vanilla else vanilla
+-        return if (enabled) title ?: vanilla else vanilla
++        val shown = if (enabled) title ?: vanilla else vanilla
++        // The mirror window is easy to pick out in OBS and the taskbar
++        return if (org.polyfrost.polyplus.client.mirror.MirrorLink.isMirror()) "$shown (Mirror)" else shown
      }
-@@ -39,7 +41,8 @@ object OneClientWindowTitle {
+ 
+     fun refresh() {
+@@ -39,7 +43,8 @@ object OneClientWindowTitle {
      }
  
      private fun build(): String {
@@ -1659,10 +1825,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..bbf4c44 100644
+index 2f844b9..7fe8a45 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,535 @@
+@@ -1,354 +1,536 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -2257,6 +2423,7 @@ index 2f844b9..bbf4c44 100644
 +        step("hippo background") { org.polyfrost.polyplus.client.backgrounds.HippoBackgrounds.load() }
 +        step("hippo launcher settings") { HippoLauncherSettings.start() }
 +        step("hippo presence") { HippoPresence.start() }
++        step("hippo mirror") { org.polyfrost.polyplus.client.mirror.Mirror.init() }
 +        step("pixel icons") { registerPolyPlusPixelIcons() }
 +        step("oneconfig ui") { PolyPlusOneConfigIntegration.register() }
 +        step("sodium settings") { SodiumSettingsPages.register() }
@@ -10857,6 +11024,951 @@ index 2355928..802650d 100644
          listOf(
              "Check that your internet connection is working",
              "Allow Minecraft through your firewall, antivirus, proxy, VPN, and hosts file rules",
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/mirror/Mirror.kt b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/Mirror.kt
+new file mode 100644
+index 0000000..4f30de6
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/Mirror.kt
+@@ -0,0 +1,147 @@
++package org.polyfrost.polyplus.client.mirror
++
++//? if >= 1.21.10 && < 26.1 {
++/*import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
++import net.minecraft.client.CameraType
++import net.minecraft.client.InactivityFpsLimit
++import net.minecraft.client.Minecraft
++import net.minecraft.client.gui.screens.ConnectScreen
++import net.minecraft.client.gui.screens.TitleScreen
++import net.minecraft.client.multiplayer.ServerData
++import net.minecraft.client.multiplayer.resolver.ServerAddress
++import net.minecraft.util.Mth
++import net.minecraft.world.InteractionHand
++import net.minecraft.world.entity.Pose
++import org.apache.logging.log4j.LogManager
++import java.nio.file.Files
++
++// Hippo Client mirror instance: the entry points.
++// In the game you play, each frame's camera is written for the mirror and the world is shared
++// (see [MirrorRelay]). In the mirror, it joins that shared world, never makes sound or takes
++// input, and every frame puts its camera exactly where the playing game's camera is.
++object Mirror {
++    private val LOGGER = LogManager.getLogger("Hippo Client/Mirror")
++    private val sample = CameraSample()
++    private var cameraOpen = false
++    private var nextJoin = 0L
++    private var configured = false
++
++    @JvmStatic
++    fun init() {
++        if (MirrorLink.isHost()) {
++            MirrorRelay.start()
++            LOGGER.info("Mirror instance: sharing this game with the mirror")
++        }
++        if (MirrorLink.isMirror()) {
++            LOGGER.info("Mirror instance: this game is the mirror")
++            ClientTickEvents.END_CLIENT_TICK.register(ClientTickEvents.EndTick { tick(it) })
++        }
++    }
++
++    @JvmStatic
++    fun isMirror(): Boolean = MirrorLink.isMirror()
++
++    // Start of each frame, before the camera is placed
++    @JvmStatic
++    fun onFrame() {
++        if (MirrorLink.isHost()) writeCamera()
++        else if (MirrorLink.isMirror()) readCamera()
++    }
++
++    // ---- The game you play ----
++
++    private fun writeCamera() {
++        val mc = Minecraft.getInstance()
++        val p = mc.player ?: return
++        val pt = mc.deltaTracker.getGameTimeDeltaPartialTick(true)
++        sample.nanos = System.nanoTime()
++        sample.x = Mth.lerp(pt.toDouble(), p.xo, p.x)
++        sample.y = Mth.lerp(pt.toDouble(), p.yo, p.y)
++        sample.z = Mth.lerp(pt.toDouble(), p.zo, p.z)
++        sample.yRot = p.getViewYRot(pt)
++        sample.xRot = p.getViewXRot(pt)
++        sample.headYRot = Mth.lerp(pt, p.yHeadRotO, p.yHeadRot)
++        sample.bodyYRot = Mth.rotLerp(pt, p.yBodyRotO, p.yBodyRot)
++        sample.attack = p.getAttackAnim(pt)
++        sample.cameraType = mc.options.cameraType.ordinal
++        sample.selected = p.inventory.selectedSlot
++        var flags = 0
++        if (p.isUsingItem) {
++            flags = flags or CameraSample.USING
++            if (p.usedItemHand == InteractionHand.OFF_HAND) flags = flags or CameraSample.USING_OFFHAND
++        }
++        if (p.swingingArm == InteractionHand.OFF_HAND) flags = flags or CameraSample.SWING_OFFHAND
++        sample.flags = flags
++        sample.pose = p.pose.ordinal
++        sample.useRemaining = p.useItemRemainingTicks
++        MirrorCamera.write(sample)
++    }
++
++    // ---- The mirror ----
++
++    private fun tick(mc: Minecraft) {
++        if (!configured) {
++            configured = true
++            val options = mc.options
++            // Never stop to show the pause menu or slow down when it isn't the focused window
++            options.pauseOnLostFocus = false
++            runCatching { options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED) }
++            if (MirrorLink.fpsCap > 0) runCatching { options.framerateLimit().set(MirrorLink.fpsCap) }
++        }
++        if (mc.level != null || mc.screen is ConnectScreen) return
++        val now = System.currentTimeMillis()
++        if (now < nextJoin) return
++        nextJoin = now + 3000
++        val dir = MirrorLink.clientDir ?: return
++        val port = runCatching { Files.readString(MirrorLink.portFile(dir)).trim().toInt() }.getOrNull() ?: return
++        val data = ServerData("Hippo Client", "127.0.0.1:$port", ServerData.Type.OTHER)
++        data.setResourcePackStatus(ServerData.ServerPackStatus.ENABLED)
++        runCatching { ConnectScreen.startConnecting(TitleScreen(), mc, ServerAddress("127.0.0.1", port), data, false, null) }
++            .onFailure { LOGGER.warn("Couldn't join the game being played", it) }
++    }
++
++    private fun readCamera() {
++        val mc = Minecraft.getInstance()
++        val p = mc.player ?: return
++        if (!cameraOpen) {
++            val dir = MirrorLink.clientDir ?: return
++            cameraOpen = MirrorCamera.openForRead(MirrorLink.cameraFile(dir))
++            if (!cameraOpen) return
++        }
++        if (!MirrorCamera.read(System.nanoTime(), sample)) return
++        val s = sample
++        p.setPos(s.x, s.y, s.z)
++        p.xo = s.x; p.yo = s.y; p.zo = s.z
++        p.xOld = s.x; p.yOld = s.y; p.zOld = s.z
++        p.yRot = s.yRot; p.yRotO = s.yRot
++        p.xRot = s.xRot; p.xRotO = s.xRot
++        p.yHeadRot = s.headYRot; p.yHeadRotO = s.headYRot
++        p.yBodyRot = s.bodyYRot; p.yBodyRotO = s.bodyYRot
++        p.attackAnim = s.attack; p.oAttackAnim = s.attack
++        p.swingingArm = if (s.flags and CameraSample.SWING_OFFHAND != 0) InteractionHand.OFF_HAND else InteractionHand.MAIN_HAND
++        if (s.selected in 0..8 && p.inventory.selectedSlot != s.selected) p.inventory.selectedSlot = s.selected
++        val poses = Pose.values()
++        if (s.pose in poses.indices && p.pose != poses[s.pose]) p.pose = poses[s.pose]
++        if (s.flags and CameraSample.USING != 0) {
++            val hand = if (s.flags and CameraSample.USING_OFFHAND != 0) InteractionHand.OFF_HAND else InteractionHand.MAIN_HAND
++            if (!p.isUsingItem || p.usedItemHand != hand) p.startUsingItem(hand)
++        } else if (p.isUsingItem) {
++            p.stopUsingItem()
++        }
++        val types = CameraType.values()
++        if (s.cameraType in types.indices && mc.options.cameraType != types[s.cameraType]) mc.options.cameraType = types[s.cameraType]
++    }
++}
++*///?} else {
++// The mirror instance needs Minecraft 1.21.10 or 1.21.11
++object Mirror {
++    @JvmStatic
++    fun init() {}
++
++    @JvmStatic
++    fun isMirror(): Boolean = false
++
++    @JvmStatic
++    fun onFrame() {}
++}
++//?}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorCamera.kt b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorCamera.kt
+new file mode 100644
+index 0000000..1c40626
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorCamera.kt
+@@ -0,0 +1,169 @@
++package org.polyfrost.polyplus.client.mirror
++
++import java.lang.invoke.VarHandle
++import java.nio.ByteOrder
++import java.nio.MappedByteBuffer
++import java.nio.channels.FileChannel
++import java.nio.file.Files
++import java.nio.file.Path
++import java.nio.file.StandardOpenOption
++
++/** One camera reading from the game being played */
++class CameraSample {
++    var nanos = 0L
++    var x = 0.0
++    var y = 0.0
++    var z = 0.0
++    var yRot = 0f
++    var xRot = 0f
++    var headYRot = 0f
++    var bodyYRot = 0f
++    var attack = 0f
++    var cameraType = 0
++    var selected = 0
++    var flags = 0
++    var pose = 0
++    var useRemaining = 0
++
++    fun copyFrom(o: CameraSample) {
++        nanos = o.nanos; x = o.x; y = o.y; z = o.z; yRot = o.yRot; xRot = o.xRot; headYRot = o.headYRot
++        bodyYRot = o.bodyYRot; attack = o.attack; cameraType = o.cameraType; selected = o.selected
++        flags = o.flags; pose = o.pose; useRemaining = o.useRemaining
++    }
++
++    companion object {
++        const val USING = 1
++        const val USING_OFFHAND = 2
++        const val SWING_OFFHAND = 4
++    }
++}
++
++/**
++ * The camera of the game being played, shared with the mirror through a small memory-mapped file.
++ *
++ * The playing game writes one reading per frame into a ring of slots; the mirror reads the two
++ * newest and blends between them, so it moves smoothly whatever either game's frame rate is.
++ * Each slot is guarded by a sequence number (odd while being written), so a half-written reading
++ * is never used. Nothing here blocks either game.
++ */
++object MirrorCamera {
++    private const val MAGIC = 0x48504D52
++    private const val SLOTS = 16
++    private const val SLOT_SIZE = 128
++    private const val HEADER = 64
++    private const val SIZE = HEADER + SLOTS * SLOT_SIZE
++    private const val COUNT_AT = 8
++
++    private var buffer: MappedByteBuffer? = null
++    private var count = 0L
++    private val a = CameraSample()
++    private val b = CameraSample()
++
++    fun openForWrite(file: Path): Boolean = runCatching {
++        Files.createDirectories(file.parent)
++        FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE).use { ch ->
++            val map = ch.map(FileChannel.MapMode.READ_WRITE, 0, SIZE.toLong())
++            map.order(ByteOrder.nativeOrder())
++            for (i in 0 until SIZE step 8) map.putLong(i, 0L)
++            map.putInt(0, MAGIC)
++            VarHandle.fullFence()
++            buffer = map
++            count = 0
++        }
++        true
++    }.getOrDefault(false)
++
++    fun openForRead(file: Path): Boolean = runCatching {
++        if (!Files.isRegularFile(file) || Files.size(file) < SIZE) return false
++        FileChannel.open(file, StandardOpenOption.READ).use { ch ->
++            val map = ch.map(FileChannel.MapMode.READ_ONLY, 0, SIZE.toLong())
++            map.order(ByteOrder.nativeOrder())
++            buffer = map
++        }
++        true
++    }.getOrDefault(false)
++
++    fun write(s: CameraSample) {
++        val buf = buffer ?: return
++        val at = HEADER + (count % SLOTS).toInt() * SLOT_SIZE
++        val seq = buf.getInt(at)
++        buf.putInt(at, seq + 1)
++        VarHandle.fullFence()
++        buf.putLong(at + 8, s.nanos)
++        buf.putDouble(at + 16, s.x)
++        buf.putDouble(at + 24, s.y)
++        buf.putDouble(at + 32, s.z)
++        buf.putFloat(at + 40, s.yRot)
++        buf.putFloat(at + 44, s.xRot)
++        buf.putFloat(at + 48, s.headYRot)
++        buf.putFloat(at + 52, s.bodyYRot)
++        buf.putFloat(at + 56, s.attack)
++        buf.putInt(at + 60, s.cameraType)
++        buf.putInt(at + 64, s.selected)
++        buf.putInt(at + 68, s.flags)
++        buf.putInt(at + 72, s.pose)
++        buf.putInt(at + 76, s.useRemaining)
++        VarHandle.fullFence()
++        buf.putInt(at, seq + 2)
++        count++
++        VarHandle.fullFence()
++        buf.putLong(COUNT_AT, count)
++    }
++
++    private fun readSlot(buf: MappedByteBuffer, index: Long, out: CameraSample): Boolean {
++        val at = HEADER + (index % SLOTS).toInt() * SLOT_SIZE
++        repeat(4) {
++            val s1 = buf.getInt(at)
++            if (s1 and 1 != 0) return@repeat
++            VarHandle.fullFence()
++            out.nanos = buf.getLong(at + 8)
++            out.x = buf.getDouble(at + 16)
++            out.y = buf.getDouble(at + 24)
++            out.z = buf.getDouble(at + 32)
++            out.yRot = buf.getFloat(at + 40)
++            out.xRot = buf.getFloat(at + 44)
++            out.headYRot = buf.getFloat(at + 48)
++            out.bodyYRot = buf.getFloat(at + 52)
++            out.attack = buf.getFloat(at + 56)
++            out.cameraType = buf.getInt(at + 60)
++            out.selected = buf.getInt(at + 64)
++            out.flags = buf.getInt(at + 68)
++            out.pose = buf.getInt(at + 72)
++            out.useRemaining = buf.getInt(at + 76)
++            VarHandle.fullFence()
++            if (buf.getInt(at) == s1) return true
++        }
++        return false
++    }
++
++    /**
++     * The camera for this moment. Shown about one frame of the playing game behind, blended
++     * between its two newest readings, so movement is smooth rather than stepped.
++     */
++    fun read(now: Long, out: CameraSample): Boolean {
++        val buf = buffer ?: return false
++        if (buf.getInt(0) != MAGIC) return false
++        VarHandle.fullFence()
++        val n = buf.getLong(COUNT_AT)
++        if (n <= 0) return false
++        if (!readSlot(buf, n - 1, b)) return false
++        if (n < 2 || !readSlot(buf, n - 2, a) || b.nanos <= a.nanos) {
++            out.copyFrom(b)
++            return true
++        }
++        val gap = (b.nanos - a.nanos).coerceAtMost(50_000_000L)
++        val target = now - gap
++        val t = ((target - a.nanos).toDouble() / (b.nanos - a.nanos)).coerceIn(0.0, 1.0)
++        out.copyFrom(b)
++        out.x = a.x + (b.x - a.x) * t
++        out.y = a.y + (b.y - a.y) * t
++        out.z = a.z + (b.z - a.z) * t
++        val tf = t.toFloat()
++        out.yRot = a.yRot + (b.yRot - a.yRot) * tf
++        out.xRot = a.xRot + (b.xRot - a.xRot) * tf
++        out.headYRot = a.headYRot + (b.headYRot - a.headYRot) * tf
++        out.bodyYRot = a.bodyYRot + (b.bodyYRot - a.bodyYRot) * tf
++        out.attack = a.attack + (b.attack - a.attack) * tf
++        return true
++    }
++}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorLink.kt b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorLink.kt
+new file mode 100644
+index 0000000..d6ae3be
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorLink.kt
+@@ -0,0 +1,38 @@
++package org.polyfrost.polyplus.client.mirror
++
++import java.nio.file.Path
++import java.nio.file.Paths
++
++/**
++ * Hippo Client mirror instance: how this game was started.
++ *
++ * The launcher starts the game you play with `-Dhippo.mirror.host=<folder>` and, beside it, a
++ * second game (the mirror) with `-Dhippo.mirror.client=<same folder>`. The mirror shows what the
++ * first game sees, from its camera, with its own video settings, packs and shaders, for recording.
++ */
++object MirrorLink {
++    private fun dir(property: String): Path? =
++        System.getProperty(property)?.trim()?.takeIf { it.isNotEmpty() }?.let { Paths.get(it) }
++
++    /** Set in the game you play: it shares its world with the mirror */
++    @JvmStatic
++    val hostDir: Path? = dir("hippo.mirror.host")
++
++    /** Set in the mirror: it shows the other game's world */
++    @JvmStatic
++    val clientDir: Path? = dir("hippo.mirror.client")
++
++    @JvmStatic
++    fun isHost(): Boolean = hostDir != null
++
++    @JvmStatic
++    fun isMirror(): Boolean = clientDir != null
++
++    /** Optional frame cap for the mirror, 0 = leave the mirror's own video settings alone */
++    @JvmStatic
++    val fpsCap: Int = System.getProperty("hippo.mirror.fps")?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
++
++    fun portFile(dir: Path): Path = dir.resolve("relay.port")
++
++    fun cameraFile(dir: Path): Path = dir.resolve("camera.bin")
++}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorRelay.kt b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorRelay.kt
+new file mode 100644
+index 0000000..3dbd23e
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorRelay.kt
+@@ -0,0 +1,567 @@
++package org.polyfrost.polyplus.client.mirror
++
++//? if >= 1.21.10 && < 26.1 {
++/*import com.mojang.datafixers.util.Pair
++import io.netty.buffer.ByteBuf
++import io.netty.buffer.Unpooled
++import io.netty.channel.Channel
++import io.netty.channel.ChannelHandlerContext
++import io.netty.channel.ChannelInboundHandlerAdapter
++import io.netty.channel.ChannelPipeline
++import io.netty.channel.local.LocalChannel
++import net.minecraft.client.Minecraft
++import net.minecraft.core.NonNullList
++import net.minecraft.network.ConnectionProtocol
++import net.minecraft.network.ProtocolInfo
++import net.minecraft.network.codec.StreamCodec
++import net.minecraft.network.protocol.Packet
++import net.minecraft.network.protocol.common.ClientboundDisconnectPacket
++import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket
++import net.minecraft.network.protocol.common.ClientboundPingPacket
++import net.minecraft.network.protocol.common.ClientboundShowDialogPacket
++import net.minecraft.network.protocol.common.ClientboundStoreCookiePacket
++import net.minecraft.network.protocol.common.ClientboundTransferPacket
++import net.minecraft.network.protocol.cookie.ClientboundCookieRequestPacket
++import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
++import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket
++import net.minecraft.network.protocol.game.ClientboundGameEventPacket
++import net.minecraft.network.protocol.game.ClientboundInitializeBorderPacket
++import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket
++import net.minecraft.network.protocol.game.ClientboundLoginPacket
++import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket
++import net.minecraft.network.protocol.game.ClientboundOpenBookPacket
++import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
++import net.minecraft.network.protocol.game.ClientboundOpenSignEditorPacket
++import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket
++import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
++import net.minecraft.network.protocol.game.ClientboundRespawnPacket
++import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket
++import net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket
++import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket
++import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket
++import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket
++import net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket
++import net.minecraft.network.protocol.game.ClientboundSetSimulationDistancePacket
++import net.minecraft.network.protocol.game.ClientboundSetTimePacket
++import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket
++import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket
++import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket
++import net.minecraft.util.Mth
++import net.minecraft.world.entity.Entity
++import net.minecraft.world.entity.EquipmentSlot
++import net.minecraft.world.entity.LivingEntity
++import net.minecraft.world.entity.decoration.HangingEntity
++import net.minecraft.world.entity.item.FallingBlockEntity
++import net.minecraft.world.entity.projectile.Projectile
++import net.minecraft.world.item.ItemStack
++import net.minecraft.world.level.block.Block
++import net.minecraft.world.level.chunk.LevelChunk
++import net.minecraft.world.level.chunk.status.ChunkStatus
++import org.apache.logging.log4j.LogManager
++import org.polyfrost.polyplus.mixin.client.access.PacketDecoderAccessor
++import java.io.BufferedInputStream
++import java.io.BufferedOutputStream
++import java.io.DataInputStream
++import java.io.DataOutputStream
++import java.io.EOFException
++import java.io.InputStream
++import java.io.OutputStream
++import java.net.InetAddress
++import java.net.ServerSocket
++import java.net.Socket
++import java.nio.file.Files
++import java.util.concurrent.LinkedBlockingQueue
++import java.util.concurrent.atomic.AtomicLong
++
++// The game you play shares its world with the mirror.
++// Two small taps sit in the connection to the server: one keeps a copy of each packet's bytes as
++// they arrive (already decompressed), the next sees which packet those bytes became. That way the
++// bytes can be passed to the mirror unchanged, and only the few packets needed to rebuild the
++// world when the mirror joins mid-game are remembered. When the mirror joins it gets: the setup the
++// server sent (registries, tags, packs), the join packet, then the world as it is now (chunks,
++// entities, players, weather, inventory), then everything new, live, over a local-only socket.
++// Nothing here can slow the real game down: the copy to the mirror happens on its own thread, and
++// if the mirror falls far behind it's dropped and rejoins with a fresh copy.
++object MirrorRelay {
++    private val LOGGER = LogManager.getLogger("Hippo Client/Mirror")
++    private const val MAX_QUEUED_BYTES = 512L * 1024 * 1024
++    private const val MAX_CACHED = 20_000
++
++    private class Frame(val protocol: ConnectionProtocol, val bytes: ByteArray)
++
++    private class Tap {
++        val pending = ArrayList<Frame>(4)
++    }
++
++    private val lock = Any()
++    private var upstream: Channel? = null
++    @Volatile private var inPlay = false
++    @Volatile private var playInfo: ProtocolInfo<*>? = null
++    private val configFrames = ArrayList<ByteArray>()
++    private var loginFrames: List<ByteArray>? = null
++    private var respawnFrames: List<ByteArray>? = null
++    private var radiusFrames: List<ByteArray>? = null
++    private var simulationFrames: List<ByteArray>? = null
++    private var timeFrames: List<ByteArray>? = null
++    private val playerInfoFrames = ArrayDeque<ByteArray>()
++    private val teamFrames = ArrayDeque<ByteArray>()
++    @Volatile private var session: Session? = null
++
++    // ---- Starting up ----
++
++    @JvmStatic
++    fun start() {
++        val dir = MirrorLink.hostDir ?: return
++        val thread = Thread({
++            try {
++                Files.createDirectories(dir)
++                MirrorCamera.openForWrite(MirrorLink.cameraFile(dir))
++                val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
++                Files.writeString(MirrorLink.portFile(dir), "${server.localPort}\n")
++                LOGGER.info("Mirror relay listening on 127.0.0.1:{}", server.localPort)
++                while (true) {
++                    val socket = server.accept()
++                    if (!socket.inetAddress.isLoopbackAddress) {
++                        socket.close()
++                        continue
++                    }
++                    socket.tcpNoDelay = true
++                    val next = Session(socket)
++                    synchronized(lock) {
++                        session?.close()
++                        session = next
++                    }
++                    next.start()
++                }
++            } catch (t: Throwable) {
++                LOGGER.warn("Mirror relay stopped", t)
++            }
++        }, "Hippo Client mirror relay")
++        thread.isDaemon = true
++        thread.start()
++    }
++
++    // Called as each connection to a server is set up
++    @JvmStatic
++    fun onPipeline(pipeline: ChannelPipeline) {
++        if (!MirrorLink.isHost()) return
++        if (pipeline.channel() is LocalChannel) return
++        val inbound = when {
++            pipeline.get("inbound_config") != null -> "inbound_config"
++            pipeline.get("decoder") != null -> "decoder"
++            else -> return
++        }
++        val tap = Tap()
++        runCatching {
++            pipeline.addBefore(inbound, "hippo_mirror_raw", RawTap(tap))
++            pipeline.addAfter(inbound, "hippo_mirror_packet", PacketTap(tap))
++        }.onFailure { LOGGER.warn("Couldn't watch the connection for the mirror", it) }
++    }
++
++    private class RawTap(private val tap: Tap) : ChannelInboundHandlerAdapter() {
++        override fun channelRead(ctx: ChannelHandlerContext, msg: Any) {
++            if (msg is ByteBuf) {
++                val info = (ctx.pipeline().get("decoder") as? PacketDecoderAccessor)?.hippoProtocolInfo()
++                if (info != null) {
++                    val bytes = ByteArray(msg.readableBytes())
++                    msg.getBytes(msg.readerIndex(), bytes)
++                    tap.pending.add(Frame(info.id(), bytes))
++                    if (info.id() == ConnectionProtocol.PLAY) playInfo = info
++                }
++            }
++            ctx.fireChannelRead(msg)
++        }
++    }
++
++    private class PacketTap(private val tap: Tap) : ChannelInboundHandlerAdapter() {
++        override fun channelRead(ctx: ChannelHandlerContext, msg: Any) {
++            if (msg is Packet<*> && tap.pending.isNotEmpty()) {
++                val frames = ArrayList(tap.pending)
++                tap.pending.clear()
++                try {
++                    onPacket(ctx.channel(), msg, frames)
++                } catch (t: Throwable) {
++                    LOGGER.debug("Mirror tap failed", t)
++                }
++            }
++            ctx.fireChannelRead(msg)
++        }
++    }
++
++    // ---- Remembering what the mirror needs ----
++
++    private fun resetLocked() {
++        configFrames.clear()
++        loginFrames = null
++        respawnFrames = null
++        radiusFrames = null
++        simulationFrames = null
++        timeFrames = null
++        playerInfoFrames.clear()
++        teamFrames.clear()
++        inPlay = false
++        session?.close()
++        session = null
++    }
++
++    private fun addCapped(list: ArrayDeque<ByteArray>, frames: List<ByteArray>) {
++        list.addAll(frames)
++        while (list.size > MAX_CACHED) list.removeFirst()
++    }
++
++    private fun droppedInConfig(p: Packet<*>): Boolean =
++        p is ClientboundKeepAlivePacket || p is ClientboundPingPacket || p is ClientboundCookieRequestPacket ||
++            p is ClientboundStoreCookiePacket || p is ClientboundTransferPacket || p is ClientboundShowDialogPacket ||
++            p is ClientboundDisconnectPacket
++
++    // Screens and prompts stay in the game you play; the mirror only shows the world
++    private fun droppedInPlay(p: Packet<*>): Boolean =
++        p is ClientboundOpenScreenPacket || p is ClientboundOpenBookPacket || p is ClientboundOpenSignEditorPacket ||
++            p is ClientboundMerchantOffersPacket || p is ClientboundShowDialogPacket || p is ClientboundCookieRequestPacket ||
++            p is ClientboundStoreCookiePacket || p is ClientboundTransferPacket
++
++    private fun onPacket(channel: Channel, packet: Packet<*>, frames: List<Frame>) {
++        val protocol = frames[0].protocol
++        val bytes = frames.map { it.bytes }
++        when (protocol) {
++            ConnectionProtocol.LOGIN -> if (packet is ClientboundLoginFinishedPacket) {
++                synchronized(lock) {
++                    resetLocked()
++                    upstream = channel
++                }
++            }
++            ConnectionProtocol.CONFIGURATION -> if (channel === upstream && !droppedInConfig(packet)) {
++                synchronized(lock) { configFrames.addAll(bytes) }
++            }
++            ConnectionProtocol.PLAY -> if (channel === upstream) onPlay(packet, bytes)
++            else -> {}
++        }
++    }
++
++    private fun onPlay(packet: Packet<*>, bytes: List<ByteArray>) {
++        synchronized(lock) {
++            when (packet) {
++                is ClientboundLoginPacket -> {
++                    loginFrames = bytes
++                    respawnFrames = null
++                    playerInfoFrames.clear()
++                    teamFrames.clear()
++                    inPlay = true
++                }
++                is ClientboundRespawnPacket -> respawnFrames = bytes
++                is ClientboundSetChunkCacheRadiusPacket -> radiusFrames = bytes
++                is ClientboundSetSimulationDistancePacket -> simulationFrames = bytes
++                is ClientboundSetTimePacket -> timeFrames = bytes
++                is ClientboundPlayerInfoUpdatePacket ->
++                    if (packet.actions().contains(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER)) addCapped(playerInfoFrames, bytes)
++                is ClientboundPlayerInfoRemovePacket -> addCapped(playerInfoFrames, bytes)
++                is ClientboundSetPlayerTeamPacket -> addCapped(teamFrames, bytes)
++                is ClientboundStartConfigurationPacket -> {
++                    // The server is setting the connection up again (often a proxy switching
++                    // servers): the mirror drops off and rejoins once the new setup is done
++                    inPlay = false
++                    configFrames.clear()
++                    session?.close()
++                    session = null
++                    return
++                }
++            }
++            val s = session ?: return
++            if (droppedInPlay(packet)) return
++            when (s.state) {
++                State.BUFFERING -> s.buffer.addAll(bytes)
++                State.LIVE -> s.send(bytes)
++                else -> {}
++            }
++            if (packet is ClientboundDisconnectPacket) s.closeWhenSent()
++        }
++    }
++
++    // ---- The mirror's connection ----
++
++    private enum class State { HANDSHAKE, BUFFERING, LIVE, CLOSED }
++
++    private val POISON = ByteArray(0)
++
++    private class Session(private val socket: Socket) {
++        @Volatile var state = State.HANDSHAKE
++        val buffer = ArrayList<ByteArray>()
++        private val queue = LinkedBlockingQueue<ByteArray>()
++        private val queued = AtomicLong()
++        @Volatile private var closeAfter = false
++
++        fun start() {
++            Thread({ writeLoop() }, "Hippo Client mirror writer").apply { isDaemon = true }.start()
++            Thread({ readLoop() }, "Hippo Client mirror reader").apply { isDaemon = true }.start()
++        }
++
++        fun send(frames: List<ByteArray>) {
++            if (state == State.CLOSED) return
++            for (f in frames) {
++                if (queued.addAndGet(f.size.toLong()) > MAX_QUEUED_BYTES) {
++                    LOGGER.warn("The mirror fell too far behind; it will rejoin")
++                    close()
++                    return
++                }
++                queue.offer(f)
++            }
++        }
++
++        fun closeWhenSent() {
++            closeAfter = true
++            queue.offer(POISON)
++        }
++
++        fun close() {
++            if (state == State.CLOSED) return
++            state = State.CLOSED
++            queue.clear()
++            queue.offer(POISON)
++            runCatching { socket.close() }
++        }
++
++        private fun writeLoop() {
++            try {
++                val out = DataOutputStream(BufferedOutputStream(socket.getOutputStream(), 1 shl 16))
++                while (true) {
++                    val f = queue.take()
++                    if (f === POISON) {
++                        out.flush()
++                        if (closeAfter || state == State.CLOSED) break
++                        continue
++                    }
++                    writeVarInt(out, f.size)
++                    out.write(f)
++                    queued.addAndGet(-f.size.toLong())
++                    if (queue.isEmpty()) out.flush()
++                }
++            } catch (_: Throwable) {
++            } finally {
++                close()
++            }
++        }
++
++        private fun readLoop() {
++            try {
++                val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
++                readFrame(input) // handshake
++                readFrame(input) // hello
++                send(listOf(loginFinished()))
++                while (frameId(readFrame(input)) != 3) Unit // login acknowledged
++                while (!inPlay || loginFrames == null || upstream == null) {
++                    if (state == State.CLOSED) return
++                    Thread.sleep(200)
++                }
++                send(synchronized(lock) { ArrayList(configFrames) })
++                while (frameId(readFrame(input)) != 3) Unit // configuration finished
++                val channel = upstream ?: return close()
++                // Cut over on the connection's own thread: every packet before this point is
++                // already queued for the game thread, so the snapshot taken after them on the game
++                // thread includes them, and every packet after it is buffered for the mirror
++                channel.eventLoop().execute {
++                    synchronized(lock) {
++                        if (state != State.HANDSHAKE) return@execute
++                        state = State.BUFFERING
++                        buffer.clear()
++                    }
++                    Minecraft.getInstance().execute { sendSnapshot(this) }
++                }
++                while (state != State.CLOSED) readFrame(input) // the mirror's own packets go nowhere
++            } catch (_: Throwable) {
++            } finally {
++                close()
++            }
++        }
++    }
++
++    // ---- The world as it is now ----
++
++    private fun sendSnapshot(s: Session) {
++        if (s.state != State.BUFFERING) return
++        try {
++            val out = buildSnapshot()
++            if (out == null) {
++                s.close()
++                return
++            }
++            synchronized(lock) {
++                if (s.state != State.BUFFERING) return
++                s.send(out)
++                s.send(s.buffer)
++                s.buffer.clear()
++                s.state = State.LIVE
++            }
++            LOGGER.info("Mirror joined ({} packets to catch up)", out.size)
++        } catch (t: Throwable) {
++            LOGGER.warn("Couldn't share the world with the mirror", t)
++            s.close()
++        }
++    }
++
++    @Suppress("UNCHECKED_CAST")
++    private fun buildSnapshot(): List<ByteArray>? {
++        val mc = Minecraft.getInstance()
++        val level = mc.level ?: return null
++        val player = mc.player ?: return null
++        val info = playInfo ?: return null
++        val codec = info.codec() as StreamCodec<ByteBuf, Packet<*>>
++        val out = ArrayList<ByteArray>(4096)
++        fun add(p: Packet<*>) {
++            val buf = Unpooled.buffer()
++            try {
++                codec.encode(buf, p)
++                out += ByteArray(buf.readableBytes()).also { buf.readBytes(it) }
++            } finally {
++                buf.release()
++            }
++        }
++
++        synchronized(lock) {
++            out += loginFrames ?: return null
++            respawnFrames?.let { out += it }
++            radiusFrames?.let { out += it }
++            simulationFrames?.let { out += it }
++            timeFrames?.let { out += it }
++            out += playerInfoFrames
++            out += teamFrames
++        }
++
++        val cx = Mth.floor(player.x) shr 4
++        val cz = Mth.floor(player.z) shr 4
++        add(ClientboundSetChunkCacheCenterPacket(cx, cz))
++        add(ClientboundInitializeBorderPacket(level.worldBorder))
++        if (level.isRaining) {
++            add(ClientboundGameEventPacket(ClientboundGameEventPacket.START_RAINING, 0f))
++            add(ClientboundGameEventPacket(ClientboundGameEventPacket.RAIN_LEVEL_CHANGE, level.getRainLevel(1f)))
++            add(ClientboundGameEventPacket(ClientboundGameEventPacket.THUNDER_LEVEL_CHANGE, level.getThunderLevel(1f)))
++        }
++        mc.gameMode?.playerMode?.let {
++            add(ClientboundGameEventPacket(ClientboundGameEventPacket.CHANGE_GAME_MODE, it.id.toFloat()))
++        }
++
++        val radius = mc.options.effectiveRenderDistance + 2
++        val chunks = level.chunkSource
++        for (dx in -radius..radius) for (dz in -radius..radius) {
++            val chunk = chunks.getChunk(cx + dx, cz + dz, ChunkStatus.FULL, false) as? LevelChunk ?: continue
++            if (chunk.isEmpty) continue
++            add(ClientboundLevelChunkWithLightPacket(chunk, level.lightEngine, null, null))
++        }
++        add(ClientboundGameEventPacket(ClientboundGameEventPacket.LEVEL_CHUNKS_LOAD_START, 0f))
++
++        val entities = level.entitiesForRendering().toList()
++        for (e in entities) {
++            if (e === player) continue
++            add(addEntity(e))
++            e.entityData.nonDefaultValues?.let { add(ClientboundSetEntityDataPacket(e.id, it)) }
++            if (e is LivingEntity) {
++                val slots = ArrayList<Pair<EquipmentSlot, ItemStack>>()
++                for (slot in EquipmentSlot.values()) {
++                    val stack = e.getItemBySlot(slot)
++                    if (!stack.isEmpty) slots += Pair.of(slot, stack.copy())
++                }
++                if (slots.isNotEmpty()) add(ClientboundSetEquipmentPacket(e.id, slots))
++            }
++        }
++        for (e in entities) if (e.passengers.isNotEmpty()) add(ClientboundSetPassengersPacket(e))
++
++        player.entityData.nonDefaultValues?.let { add(ClientboundSetEntityDataPacket(player.id, it)) }
++        for (effect in player.activeEffects) add(ClientboundUpdateMobEffectPacket(player.id, effect, false))
++        val menu = player.inventoryMenu
++        val items = NonNullList.withSize(menu.items.size, ItemStack.EMPTY)
++        for (i in menu.items.indices) items[i] = menu.items[i].copy()
++        add(ClientboundContainerSetContentPacket(menu.containerId, menu.stateId, items, menu.carried.copy()))
++        return out
++    }
++
++    private fun addEntity(e: Entity): ClientboundAddEntityPacket {
++        val data = when (e) {
++            is FallingBlockEntity -> Block.getId(e.blockState)
++            is HangingEntity -> e.direction.get3DDataValue()
++            is Projectile -> e.owner?.id ?: 0
++            else -> 0
++        }
++        return ClientboundAddEntityPacket(
++            e.id, e.getUUID(), e.x, e.y, e.z, e.xRot, e.yRot, e.type, data, e.deltaMovement, e.yHeadRot.toDouble(),
++        )
++    }
++
++    // ---- Bytes on the wire ----
++
++    // The offline login reply: this player's id and name, no skin needed (it comes with the player list)
++    private fun loginFinished(): ByteArray {
++        val user = Minecraft.getInstance().user
++        val buf = Unpooled.buffer()
++        try {
++            writeVarInt(buf, 2)
++            buf.writeLong(user.profileId.mostSignificantBits)
++            buf.writeLong(user.profileId.leastSignificantBits)
++            val name = user.name.toByteArray(Charsets.UTF_8)
++            writeVarInt(buf, name.size)
++            buf.writeBytes(name)
++            writeVarInt(buf, 0)
++            return ByteArray(buf.readableBytes()).also { buf.readBytes(it) }
++        } finally {
++            buf.release()
++        }
++    }
++
++    private fun writeVarInt(buf: ByteBuf, value: Int) {
++        var v = value
++        while (v and 0x7F.inv() != 0) {
++            buf.writeByte((v and 0x7F) or 0x80)
++            v = v ushr 7
++        }
++        buf.writeByte(v)
++    }
++
++    private fun writeVarInt(out: OutputStream, value: Int) {
++        var v = value
++        while (v and 0x7F.inv() != 0) {
++            out.write((v and 0x7F) or 0x80)
++            v = v ushr 7
++        }
++        out.write(v)
++    }
++
++    private fun readVarInt(input: InputStream): Int {
++        var value = 0
++        var shift = 0
++        while (true) {
++            val b = input.read()
++            if (b < 0) throw EOFException()
++            value = value or ((b and 0x7F) shl shift)
++            if (b and 0x80 == 0) return value
++            shift += 7
++            if (shift > 28) throw EOFException("bad length")
++        }
++    }
++
++    private fun readFrame(input: DataInputStream): ByteArray {
++        val length = readVarInt(input)
++        if (length < 0 || length > (1 shl 21)) throw EOFException("bad frame")
++        return ByteArray(length).also { input.readFully(it) }
++    }
++
++    private fun frameId(frame: ByteArray): Int {
++        var value = 0
++        var shift = 0
++        for (b in frame) {
++            val v = b.toInt() and 0xFF
++            value = value or ((v and 0x7F) shl shift)
++            if (v and 0x80 == 0) return value
++            shift += 7
++            if (shift > 28) break
++        }
++        return -1
++    }
++}
++*///?} else {
++// The mirror instance needs Minecraft 1.21.10 or 1.21.11
++object MirrorRelay {
++    @JvmStatic
++    fun start() {}
++
++    @JvmStatic
++    fun onPipeline(pipeline: io.netty.channel.ChannelPipeline) {}
++}
++//?}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/engine/EngineNameplateDrawSource.kt b/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/engine/EngineNameplateDrawSource.kt
 index f17a075..32218c0 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/nameplate/engine/EngineNameplateDrawSource.kt
@@ -16242,10 +17354,10 @@ zFf^d07;P!_uG#lHu;!+nvE$z$0BEKLN^elZQnrJE5<Z9e`BF-~zjzX@GZ+A}9s_S1
 g^j@KcNvaMFgs<mW*Wi2~002N$QA?pz&Mff%0lWAOr~m)}
 
 diff --git a/src/main/resources/mixins.polyplus.json b/src/main/resources/mixins.polyplus.json
-index 1f684ee..6ba086d 100644
+index 1f684ee..5a9a9a8 100644
 --- a/src/main/resources/mixins.polyplus.json
 +++ b/src/main/resources/mixins.polyplus.json
-@@ -189,6 +189,16 @@
+@@ -189,6 +189,28 @@
      //"client.MixinSoundsScreen",
      "client.MixinScreenWatermark",
      //? if > 1.8.9
@@ -16257,12 +17369,24 @@ index 1f684ee..6ba086d 100644
 +    //? if > 1.8.9
 +    "client.MixinRecordingRenderTarget",
 +    //? if > 1.8.9
++    "client.MixinMirrorConnection",
++    //? if > 1.8.9
++    "client.MixinMirrorGameRenderer",
++    //? if > 1.8.9
++    "client.MixinMirrorLocalPlayer",
++    //? if > 1.8.9
++    "client.MixinMirrorPlayer",
++    //? if > 1.8.9
++    "client.MixinMirrorSoundEngine",
++    //? if > 1.8.9
++    "client.access.PacketDecoderAccessor",
++    //? if > 1.8.9
 +    "client.NativeImagePixelsAccessor",
 +    //? if > 1.8.9
      "client.MixinWatermarkMouse",
      "client.MixinServerSelectionList",
      //? if = 1.8.9
-@@ -385,6 +395,7 @@
+@@ -385,6 +407,7 @@
      "compat.spatialgui.MixinSpatialGUIClient",
      //? if > 1.8.9
      "compat.fabric.MixinClientPlayNetworkAddon",
