@@ -136,6 +136,12 @@ fn mirror_jvm_args(
     out
 }
 
+/// What the mirror gets in place of the account's login token
+const MIRROR_TOKEN: &str = "0";
+
+/// Microsoft and Xbox details the mirror has no use for
+const MSA_ONLY: [&str; 2] = ["--xuid", "--clientId"];
+
 fn mirror_mc_args(mc_args: &[String], game_dir: &Path) -> Vec<String> {
     let mut out = Vec::with_capacity(mc_args.len());
     let mut iter = mc_args.iter();
@@ -144,7 +150,16 @@ fn mirror_mc_args(mc_args: &[String], game_dir: &Path) -> Vec<String> {
             iter.next();
             out.push(arg.clone());
             out.push(game_dir.display().to_string());
-        } else if QUICK_PLAY.contains(&arg.as_str()) {
+        } else if arg == "--accessToken" || arg == "--session" {
+            // The mirror only talks to the game on this PC, so it never gets the real login token
+            iter.next();
+            out.push(arg.clone());
+            out.push(MIRROR_TOKEN.to_owned());
+        } else if arg == "--userType" {
+            iter.next();
+            out.push(arg.clone());
+            out.push("legacy".to_owned());
+        } else if MSA_ONLY.contains(&arg.as_str()) || QUICK_PLAY.contains(&arg.as_str()) {
             iter.next();
         } else {
             out.push(arg.clone());
@@ -211,6 +226,47 @@ mod tests {
         assert_eq!(
             out,
             s(&["--username", "G", "--gameDir", "/b", "--width", "800"])
+        );
+    }
+
+    #[test]
+    fn mirror_never_gets_the_login_token_or_xbox_details() {
+        let args = s(&[
+            "--username",
+            "G",
+            "--uuid",
+            "abc",
+            "--accessToken",
+            "REAL.TOKEN.123",
+            "--clientId",
+            "cid",
+            "--xuid",
+            "999",
+            "--userType",
+            "msa",
+            "--gameDir",
+            "/a",
+        ]);
+        let out = mirror_mc_args(&args, Path::new("/b"));
+        assert!(!out.iter().any(|a| a.contains("REAL.TOKEN")));
+        assert!(
+            !out.iter()
+                .any(|a| a == "cid" || a == "999" || a == "--xuid" || a == "--clientId")
+        );
+        assert_eq!(
+            out,
+            s(&[
+                "--username",
+                "G",
+                "--uuid",
+                "abc",
+                "--accessToken",
+                "0",
+                "--userType",
+                "legacy",
+                "--gameDir",
+                "/b",
+            ])
         );
     }
 
