@@ -131,10 +131,10 @@ index 0000000..4022821
 +}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorGameRenderer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorGameRenderer.java
 new file mode 100644
-index 0000000..f048bcf
+index 0000000..a3aad0f
 --- /dev/null
 +++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorGameRenderer.java
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,32 @@
 +package org.polyfrost.polyplus.mixin.client;
 +
 +import net.minecraft.client.renderer.GameRenderer;
@@ -144,6 +144,7 @@ index 0000000..f048bcf
 +import org.spongepowered.asm.mixin.injection.At;
 +import org.spongepowered.asm.mixin.injection.Inject;
 +import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 +*///?}
 +
 +// Hippo Client mirror instance: shares the camera each frame, or follows the shared camera in the mirror
@@ -153,6 +154,16 @@ index 0000000..f048bcf
 +    /*@Inject(method = "render", at = @At("HEAD"), require = 0)
 +    private void hippo$mirrorCamera(CallbackInfo ci) {
 +        Mirror.onFrame();
++    }
++
++    // Field of view changes (sprinting, speed, zooming) are shared with the mirror. The exact
++    // signature is named so that, if a Minecraft update changes it, this quietly does nothing.
++    @Inject(method = "getFov(Lnet/minecraft/client/Camera;FZ)F", at = @At("RETURN"), cancellable = true, require = 0)
++    private void hippo$mirrorFov(net.minecraft.client.Camera camera, float partialTick, boolean useFovSetting, CallbackInfoReturnable<Float> cir) {
++        if (!useFovSetting) return;
++        float result = cir.getReturnValueF();
++        float shared = Mirror.fov(result);
++        if (shared != result) cir.setReturnValue(shared);
 +    }
 +    *///?}
 +}
@@ -11026,10 +11037,10 @@ index 2355928..802650d 100644
              "Allow Minecraft through your firewall, antivirus, proxy, VPN, and hosts file rules",
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/mirror/Mirror.kt b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/Mirror.kt
 new file mode 100644
-index 0000000..4f30de6
+index 0000000..a21925b
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/Mirror.kt
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,167 @@
 +package org.polyfrost.polyplus.client.mirror
 +
 +//? if >= 1.21.10 && < 26.1 {
@@ -11057,6 +11068,7 @@ index 0000000..4f30de6
 +    private var cameraOpen = false
 +    private var nextJoin = 0L
 +    private var configured = false
++    @Volatile private var hostFovScale = 1f
 +
 +    @JvmStatic
 +    fun init() {
@@ -11072,6 +11084,21 @@ index 0000000..4f30de6
 +
 +    @JvmStatic
 +    fun isMirror(): Boolean = MirrorLink.isMirror()
++
++    // The field of view each frame ends up with (sprinting, speed, zooming, underwater), as a share
++    // of the player's own FOV setting. The game you play records it; the mirror applies the same
++    // share to its own FOV setting, so it zooms and stretches with you but keeps its own base FOV.
++    @JvmStatic
++    fun fov(result: Float): Float {
++        val base = Minecraft.getInstance().options.fov().get().toFloat()
++        if (base <= 0f) return result
++        if (MirrorLink.isHost()) {
++            hostFovScale = (result / base).coerceIn(0.1f, 3f)
++            return result
++        }
++        if (MirrorLink.isMirror() && cameraOpen) return base * sample.fovScale.coerceIn(0.1f, 3f)
++        return result
++    }
 +
 +    // Start of each frame, before the camera is placed
 +    @JvmStatic
@@ -11106,6 +11133,7 @@ index 0000000..4f30de6
 +        sample.flags = flags
 +        sample.pose = p.pose.ordinal
 +        sample.useRemaining = p.useItemRemainingTicks
++        sample.fovScale = hostFovScale
 +        MirrorCamera.write(sample)
 +    }
 +
@@ -11174,15 +11202,18 @@ index 0000000..4f30de6
 +    fun isMirror(): Boolean = false
 +
 +    @JvmStatic
++    fun fov(result: Float): Float = result
++
++    @JvmStatic
 +    fun onFrame() {}
 +}
 +//?}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorCamera.kt b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorCamera.kt
 new file mode 100644
-index 0000000..1c40626
+index 0000000..4b69501
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorCamera.kt
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,173 @@
 +package org.polyfrost.polyplus.client.mirror
 +
 +import java.lang.invoke.VarHandle
@@ -11209,11 +11240,12 @@ index 0000000..1c40626
 +    var flags = 0
 +    var pose = 0
 +    var useRemaining = 0
++    var fovScale = 1f
 +
 +    fun copyFrom(o: CameraSample) {
 +        nanos = o.nanos; x = o.x; y = o.y; z = o.z; yRot = o.yRot; xRot = o.xRot; headYRot = o.headYRot
 +        bodyYRot = o.bodyYRot; attack = o.attack; cameraType = o.cameraType; selected = o.selected
-+        flags = o.flags; pose = o.pose; useRemaining = o.useRemaining
++        flags = o.flags; pose = o.pose; useRemaining = o.useRemaining; fovScale = o.fovScale
 +    }
 +
 +    companion object {
@@ -11288,6 +11320,7 @@ index 0000000..1c40626
 +        buf.putInt(at + 68, s.flags)
 +        buf.putInt(at + 72, s.pose)
 +        buf.putInt(at + 76, s.useRemaining)
++        buf.putFloat(at + 80, s.fovScale)
 +        VarHandle.fullFence()
 +        buf.putInt(at, seq + 2)
 +        count++
@@ -11315,6 +11348,7 @@ index 0000000..1c40626
 +            out.flags = buf.getInt(at + 68)
 +            out.pose = buf.getInt(at + 72)
 +            out.useRemaining = buf.getInt(at + 76)
++            out.fovScale = buf.getFloat(at + 80)
 +            VarHandle.fullFence()
 +            if (buf.getInt(at) == s1) return true
 +        }
@@ -11349,6 +11383,7 @@ index 0000000..1c40626
 +        out.headYRot = a.headYRot + (b.headYRot - a.headYRot) * tf
 +        out.bodyYRot = a.bodyYRot + (b.bodyYRot - a.bodyYRot) * tf
 +        out.attack = a.attack + (b.attack - a.attack) * tf
++        out.fovScale = a.fovScale + (b.fovScale - a.fovScale) * tf
 +        return true
 +    }
 +}
@@ -11398,10 +11433,10 @@ index 0000000..d6ae3be
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorRelay.kt b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorRelay.kt
 new file mode 100644
-index 0000000..3dbd23e
+index 0000000..1f9e1af
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/mirror/MirrorRelay.kt
-@@ -0,0 +1,567 @@
+@@ -0,0 +1,582 @@
 +package org.polyfrost.polyplus.client.mirror
 +
 +//? if >= 1.21.10 && < 26.1 {
@@ -11438,13 +11473,17 @@ index 0000000..3dbd23e
 +import net.minecraft.network.protocol.game.ClientboundOpenSignEditorPacket
 +import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket
 +import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
++import net.minecraft.network.protocol.game.ClientboundResetScorePacket
 +import net.minecraft.network.protocol.game.ClientboundRespawnPacket
 +import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket
 +import net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket
++import net.minecraft.network.protocol.game.ClientboundSetDisplayObjectivePacket
 +import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket
 +import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket
++import net.minecraft.network.protocol.game.ClientboundSetObjectivePacket
 +import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket
 +import net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket
++import net.minecraft.network.protocol.game.ClientboundSetScorePacket
 +import net.minecraft.network.protocol.game.ClientboundSetSimulationDistancePacket
 +import net.minecraft.network.protocol.game.ClientboundSetTimePacket
 +import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket
@@ -11509,6 +11548,9 @@ index 0000000..3dbd23e
 +    private var timeFrames: List<ByteArray>? = null
 +    private val playerInfoFrames = ArrayDeque<ByteArray>()
 +    private val teamFrames = ArrayDeque<ByteArray>()
++    // Scoreboard (sidebar, tab and below-name scores): objectives and display slots, then scores
++    private val objectiveFrames = ArrayDeque<ByteArray>()
++    private val scoreFrames = ArrayDeque<ByteArray>()
 +    @Volatile private var session: Session? = null
 +
 +    // ---- Starting up ----
@@ -11603,6 +11645,8 @@ index 0000000..3dbd23e
 +        timeFrames = null
 +        playerInfoFrames.clear()
 +        teamFrames.clear()
++        objectiveFrames.clear()
++        scoreFrames.clear()
 +        inPlay = false
 +        session?.close()
 +        session = null
@@ -11650,6 +11694,8 @@ index 0000000..3dbd23e
 +                    respawnFrames = null
 +                    playerInfoFrames.clear()
 +                    teamFrames.clear()
++                    objectiveFrames.clear()
++                    scoreFrames.clear()
 +                    inPlay = true
 +                }
 +                is ClientboundRespawnPacket -> respawnFrames = bytes
@@ -11660,6 +11706,8 @@ index 0000000..3dbd23e
 +                    if (packet.actions().contains(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER)) addCapped(playerInfoFrames, bytes)
 +                is ClientboundPlayerInfoRemovePacket -> addCapped(playerInfoFrames, bytes)
 +                is ClientboundSetPlayerTeamPacket -> addCapped(teamFrames, bytes)
++                is ClientboundSetObjectivePacket, is ClientboundSetDisplayObjectivePacket -> addCapped(objectiveFrames, bytes)
++                is ClientboundSetScorePacket, is ClientboundResetScorePacket -> addCapped(scoreFrames, bytes)
 +                is ClientboundStartConfigurationPacket -> {
 +                    // The server is setting the connection up again (often a proxy switching
 +                    // servers): the mirror drops off and rejoins once the new setup is done
@@ -11828,6 +11876,8 @@ index 0000000..3dbd23e
 +            timeFrames?.let { out += it }
 +            out += playerInfoFrames
 +            out += teamFrames
++            out += objectiveFrames
++            out += scoreFrames
 +        }
 +
 +        val cx = Mth.floor(player.x) shr 4
