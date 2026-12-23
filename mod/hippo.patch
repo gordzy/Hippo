@@ -571,6 +571,52 @@ index f2f02f1..60f885e 100644
              )
          }
      }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoAccount.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoAccount.kt
+new file mode 100644
+index 0000000..04a2a3d
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoAccount.kt
+@@ -0,0 +1,40 @@
++package org.polyfrost.polyplus.client
++
++import com.google.gson.JsonParser
++import net.fabricmc.loader.api.FabricLoader
++import java.nio.file.Files
++
++/**
++ * The optional Hippo account ("Sign in with Discord"), signed in from the launcher.
++ *
++ * The launcher writes `config/hippo/hippo-account.json` (token and Discord name) into Hippo game
++ * folders. The token only goes to Hippo's own server, with the presence check-in, so friends can
++ * find this player by their Discord name. It's never logged. The recording mirror never has one.
++ */
++object HippoAccount {
++    private class Signed(val token: String, val name: String)
++
++    @Volatile private var cached: Signed? = null
++    @Volatile private var checkedAt = 0L
++
++    private fun read(): Signed? {
++        val now = System.currentTimeMillis()
++        if (now - checkedAt < 30_000L) return cached
++        checkedAt = now
++        cached = runCatching {
++            val file = FabricLoader.getInstance().configDir.resolve("hippo").resolve("hippo-account.json")
++            if (!Files.isRegularFile(file)) return@runCatching null
++            val json = JsonParser.parseString(Files.readString(file)).asJsonObject
++            val token = json.get("token")?.asString ?: return@runCatching null
++            if (!Regex("^[A-Za-z0-9_-]{20,128}$").matches(token)) return@runCatching null
++            Signed(token, json.get("name")?.asString ?: "")
++        }.getOrNull()
++        return cached
++    }
++
++    /** The Authorization header value for Hippo's server, or null when signed out */
++    fun authorization(): String? = read()?.let { "Bearer " + it.token }
++
++    /** The Discord name shown in Hippo's settings, or null when signed out */
++    fun discordName(): String? = read()?.name?.takeIf { it.isNotBlank() }
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapeFile.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapeFile.kt
 new file mode 100644
 index 0000000..3a56d36
@@ -1625,10 +1671,10 @@ index 0000000..3ef328d
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
 new file mode 100644
-index 0000000..acdd7cc
+index 0000000..b47408d
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,94 @@
 +package org.polyfrost.polyplus.client
 +
 +import org.apache.logging.log4j.LogManager
@@ -1691,11 +1737,15 @@ index 0000000..acdd7cc
 +
 +    private fun beat() {
 +        val me = ClientPlatform.localPlayerUuid()
-+        val request = HttpRequest.newBuilder(URI.create("$SERVER_URL/beat"))
++        val builder = HttpRequest.newBuilder(URI.create("$SERVER_URL/beat"))
 +            .timeout(Duration.ofSeconds(10))
 +            .header("Content-Type", "text/plain")
 +            .POST(HttpRequest.BodyPublishers.ofString(me.toString()))
-+            .build()
++        // Signed in with Discord (optional): lets friends find this player by their Discord name
++        if (!org.polyfrost.polyplus.client.mirror.MirrorLink.isMirror()) {
++            HippoAccount.authorization()?.let { builder.header("Authorization", it) }
++        }
++        val request = builder.build()
 +        val response = http.send(request, HttpResponse.BodyHandlers.ofString())
 +        if (response.statusCode() != 200) return
 +        // Each line: "uuid capeVersion frames frameMs preferOfficial"
@@ -6648,10 +6698,10 @@ index 8aa3944..975c52f 100644
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/ConnectionScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/ConnectionScreen.kt
 new file mode 100644
-index 0000000..1d2261f
+index 0000000..7d750ae
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/ConnectionScreen.kt
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,124 @@
 +@file:OptIn(ExperimentalOneConfigUiApi::class, ExperimentalDesignUiApi::class)
 +
 +package org.polyfrost.polyplus.client.gui
@@ -6718,6 +6768,11 @@ index 0000000..1d2261f
 +                verticalArrangement = Arrangement.spacedBy(10.dp),
 +            ) {
 +                Text("Connection", style = Title)
++                Text(
++                    org.polyfrost.polyplus.client.HippoAccount.discordName()?.let { "Hippo account: $it (Discord)" }
++                        ?: "Hippo account: not signed in. Sign in with Discord in the launcher (optional).",
++                    style = Dim,
++                )
 +
 +                Text("Share my connection", style = Heading)
 +                Text("Friends with your invite code join servers through your PC, so servers see your IP. Everything they do shows up as you, and it adds some ping for them.", style = Dim)
