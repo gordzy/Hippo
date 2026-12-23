@@ -156,12 +156,13 @@ index 0000000..4022821
 +}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorGameRenderer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorGameRenderer.java
 new file mode 100644
-index 0000000..a3aad0f
+index 0000000..c705257
 --- /dev/null
 +++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinMirrorGameRenderer.java
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,33 @@
 +package org.polyfrost.polyplus.mixin.client;
 +
++import net.minecraft.client.Camera;
 +import net.minecraft.client.renderer.GameRenderer;
 +import org.spongepowered.asm.mixin.Mixin;
 +//? if >= 1.21.10 && < 26.1 {
@@ -184,7 +185,7 @@ index 0000000..a3aad0f
 +    // Field of view changes (sprinting, speed, zooming) are shared with the mirror. The exact
 +    // signature is named so that, if a Minecraft update changes it, this quietly does nothing.
 +    @Inject(method = "getFov(Lnet/minecraft/client/Camera;FZ)F", at = @At("RETURN"), cancellable = true, require = 0)
-+    private void hippo$mirrorFov(net.minecraft.client.Camera camera, float partialTick, boolean useFovSetting, CallbackInfoReturnable<Float> cir) {
++    private void hippo$mirrorFov(Camera camera, float partialTick, boolean useFovSetting, CallbackInfoReturnable<Float> cir) {
 +        if (!useFovSetting) return;
 +        float result = cir.getReturnValueF();
 +        float shared = Mirror.fov(result);
