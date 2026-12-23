@@ -31,6 +31,31 @@ index 077ba56..56923bf 100644
                  "minor_mc_version" to minecraftPredicate,
                  "oneconfig_version" to oneconfigVersion,
                  "polycompose_version" to polycomposeVersion,
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinFriendProxyConnection.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinFriendProxyConnection.java
+new file mode 100644
+index 0000000..e00a4f8
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinFriendProxyConnection.java
+@@ -0,0 +1,19 @@
++package org.polyfrost.polyplus.mixin.client;
++
++import net.minecraft.network.Connection;
++import org.polyfrost.polyplus.client.friendproxy.HippoFriendProxy;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.ModifyVariable;
++
++import java.net.InetSocketAddress;
++
++// Hippo Client "Play through a friend": sends the game's server connections through a friend's
++// shared connection. The game still tells the server its real name, only the socket is redirected.
++@Mixin(Connection.class)
++public class MixinFriendProxyConnection {
++    @ModifyVariable(method = "connect", at = @At("HEAD"), argsOnly = true, require = 0)
++    private static InetSocketAddress hippo$throughFriend(InetSocketAddress address) {
++        return HippoFriendProxy.route(address);
++    }
++}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInventoryBackground.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinInventoryBackground.java
 new file mode 100644
 index 0000000..c3a8a3f
@@ -1600,10 +1625,10 @@ index 0000000..3ef328d
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
 new file mode 100644
-index 0000000..dc37c38
+index 0000000..acdd7cc
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,90 @@
 +package org.polyfrost.polyplus.client
 +
 +import org.apache.logging.log4j.LogManager
@@ -1647,6 +1672,7 @@ index 0000000..dc37c38
 +    fun start() {
 +        if (SERVER_URL.isBlank()) return
 +        HippoCapes.start()
++        org.polyfrost.polyplus.client.friendproxy.HippoFriendProxy.start()
 +        Thread({
 +            while (true) {
 +                runCatching { beat() }.onFailure { LOGGER.debug("Presence check failed", it) }
@@ -2762,10 +2788,10 @@ index d669db0..a809d03 100644
                      )
                  } else {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-index 6e29458..8f7a979 100644
+index 6e29458..13a12f4 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-@@ -7,6 +7,7 @@ import org.polyfrost.oneconfig.api.config.v1.Config
+@@ -7,12 +7,14 @@ import org.polyfrost.oneconfig.api.config.v1.Config
  import org.polyfrost.oneconfig.api.config.v1.ConfigManager
  import org.polyfrost.oneconfig.api.config.v1.Tree
  import org.polyfrost.compose.render.PolyColor
@@ -2773,7 +2799,14 @@ index 6e29458..8f7a979 100644
  import org.polyfrost.oneconfig.api.config.v1.annotations.Color
  import org.polyfrost.oneconfig.api.config.v1.annotations.Dropdown
  import org.polyfrost.oneconfig.api.config.v1.annotations.Include
-@@ -36,7 +37,7 @@ import org.polyfrost.polyplus.client.social.SocialOverlay
+ import org.polyfrost.oneconfig.api.config.v1.annotations.Keybind
+ import org.polyfrost.oneconfig.api.config.v1.annotations.Slider
+ import org.polyfrost.oneconfig.api.config.v1.annotations.Switch
++import org.polyfrost.oneconfig.api.config.v1.annotations.Text
+ import org.polyfrost.oneconfig.api.ui.v1.keybind.KeyModifiers
+ import org.polyfrost.oneconfig.api.ui.v1.keybind.KeybindManager
+ import org.polyfrost.oneconfig.api.ui.v1.keybind.OneConfigKeybind
+@@ -36,7 +38,7 @@ import org.polyfrost.polyplus.client.social.SocialOverlay
  import java.nio.file.Files
  import java.nio.file.Path
  
@@ -2782,7 +2815,7 @@ index 6e29458..8f7a979 100644
      @Transient
      private val LOGGER = LogManager.getLogger()
  
-@@ -79,6 +80,10 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -79,6 +81,10 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @JvmStatic @Include
      var animatiumItemPositionReset = false
  
@@ -2793,7 +2826,7 @@ index 6e29458..8f7a979 100644
      @JvmStatic @Include
      var itemPhysicDefaultApplied = false
  
-@@ -93,28 +98,28 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -93,28 +99,28 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          title = "RAM Analysis Notifications",
          description = "Check how much memory this pack actually needs and suggest a change when the current allocation is hurting performance. Shown at most once every two days.",
      )
@@ -2829,7 +2862,7 @@ index 6e29458..8f7a979 100644
  
      @JvmStatic
      @Switch(
-@@ -132,8 +137,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -132,8 +138,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
  
      @JvmStatic
      @Switch(
@@ -2840,7 +2873,7 @@ index 6e29458..8f7a979 100644
      )
      var oneConfigSection = true
  
-@@ -146,18 +151,80 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -146,18 +152,154 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @JvmStatic @Include
      var hudFirstAsked = false
  
@@ -2894,6 +2927,83 @@ index 6e29458..8f7a979 100644
 +    )
 +    var fullBrightHippoCapes = true
 +
++    // ---- Connection: share your connection with friends, or play through a friend's ----
++
++    @JvmStatic
++    @Switch(
++        title = "Share my connection",
++        description = "Friends with your invite code can join servers through your PC, so servers see your IP. Everything they do shows up as you, and it adds some ping for them.",
++        subcategory = "Connection",
+     )
+-    var watermarkEnabled = false
++    var shareConnection = false
++
++    @JvmStatic
++    @Button(
++        title = "Invite code",
++        description = "Copies the code friends need to play through your connection. Only give it to people you trust.",
++        subcategory = "Connection",
++        text = "Copy",
++    )
++    fun copyInviteCode() = org.polyfrost.polyplus.client.friendproxy.HippoFriendProxy.copyInvite()
++
++    @JvmStatic
++    @Button(
++        title = "New invite code",
++        description = "Stops the old code working and disconnects everyone using it.",
++        subcategory = "Connection",
++        text = "Revoke",
++    )
++    fun revokeInviteCode() = org.polyfrost.polyplus.client.friendproxy.HippoFriendProxy.revoke()
++
++    @JvmStatic
++    @Slider(
++        title = "Max friends",
++        description = "How many friends can play through your connection at once.",
++        min = 1f,
++        max = 10f,
++        step = 1f,
++        subcategory = "Connection",
++    )
++    var maxFriends = 5f
++
++    @JvmStatic
++    @Button(
++        title = "Connected friends",
++        description = "See who's playing through your connection, and kick them.",
++        subcategory = "Connection",
++        text = "Open",
++    )
++    fun openConnectionScreen() = org.polyfrost.polyplus.client.friendproxy.HippoFriendProxy.openScreen()
+ 
+     @JvmStatic
+     @Switch(
+-        title = "OneClient Window Title",
+-        description = "Show OneClient and your Minecraft version in the game window's title.",
++        title = "Play through a friend",
++        description = "Join servers through a friend's shared connection. Applies the next time you join a server.",
++        subcategory = "Connection",
++    )
++    var playThroughFriend = false
++
++    @JvmStatic
++    @Text(
++        title = "Friend's invite code",
++        description = "The code your friend copied from their Connection settings.",
++        placeholder = "XXXX-XXXX-XXXX-XXXX",
++        subcategory = "Connection",
++    )
++    var friendInviteCode = ""
++
++    @JvmStatic @Include
++    var hostInviteCode = ""
++
++    @JvmStatic @Include
++    var hostInviteKey = ""
++
++    @JvmStatic @Include
++    var hostPort = 25590
++
 +    @JvmStatic
 +    @Switch(
 +        title = "Only Hippo features in this menu",
@@ -2907,14 +3017,11 @@ index 6e29458..8f7a979 100644
 +        description = "How much the game is blurred behind this menu. 0 is no blur.",
 +        min = 0f,
 +        max = 100f,
-     )
--    var watermarkEnabled = false
++    )
 +    var menuBlur = 0f
- 
-     @JvmStatic
-     @Switch(
--        title = "OneClient Window Title",
--        description = "Show OneClient and your Minecraft version in the game window's title.",
++
++    @JvmStatic
++    @Switch(
 +        title = "Darken behind inventories",
 +        description = "Darken and blur the game behind your inventory, chests and other containers, like vanilla Minecraft does.",
 +    )
@@ -2927,7 +3034,7 @@ index 6e29458..8f7a979 100644
          subcategory = "Watermark",
      )
      var oneClientWindowTitle = true
-@@ -313,8 +380,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -313,8 +455,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
  
      @JvmStatic
      @Switch(
@@ -2938,7 +3045,7 @@ index 6e29458..8f7a979 100644
      )
      var showPolyPlusIndicator = true
  
-@@ -346,7 +413,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -346,7 +488,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          category = "Multiplayer",
          subcategory = "Voice",
      )
@@ -2948,7 +3055,7 @@ index 6e29458..8f7a979 100644
  
      @JvmStatic
      @Switch(
-@@ -373,7 +441,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -373,7 +516,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          category = "Multiplayer",
          subcategory = "Voice",
      )
@@ -2957,7 +3064,7 @@ index 6e29458..8f7a979 100644
          PartyVoice.onPushToTalk(state)
          true
      }
-@@ -614,9 +682,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -614,9 +757,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Socials Menu",
          subcategory = "Keybinds",
@@ -2969,7 +3076,7 @@ index 6e29458..8f7a979 100644
          if (state) {
              SocialOverlay.toggle()
          }
-@@ -626,7 +694,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -626,7 +769,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Emote Wheel",
          subcategory = "Keybinds",
@@ -2978,7 +3085,7 @@ index 6e29458..8f7a979 100644
      )
      var emoteWheelKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          EmoteWheelKeybind.onKeybindState(state)
-@@ -648,7 +716,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -648,7 +791,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Join a duo emote someone asked you to do",
      )
@@ -2987,7 +3094,7 @@ index 6e29458..8f7a979 100644
          DuoEmotes.onAcceptKey(state)
          true
      }
-@@ -658,7 +726,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -658,7 +801,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Say no to a duo emote someone asked you to do",
      )
@@ -2996,7 +3103,7 @@ index 6e29458..8f7a979 100644
          DuoEmotes.onDeclineKey(state)
          true
      }
-@@ -666,7 +734,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -666,7 +809,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Open Wardrobe",
          subcategory = "Keybinds",
@@ -3005,7 +3112,7 @@ index 6e29458..8f7a979 100644
      )
      var wardrobeKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          if (state) {
-@@ -716,12 +784,86 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -716,12 +859,86 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Tap to ping what you're looking at. Hold to choose a ping.",
      )
@@ -5283,6 +5390,737 @@ index dc7f5b2..4e91d36 100644
      }
      
  }
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/friendproxy/HippoFriendProxy.kt b/src/main/kotlin/org/polyfrost/polyplus/client/friendproxy/HippoFriendProxy.kt
+new file mode 100644
+index 0000000..84d7871
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/friendproxy/HippoFriendProxy.kt
+@@ -0,0 +1,597 @@
++package org.polyfrost.polyplus.client.friendproxy
++
++import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
++import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
++import net.minecraft.client.Minecraft
++import net.minecraft.client.gui.components.Button
++import net.minecraft.client.gui.components.Tooltip
++import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen
++import net.minecraft.network.chat.Component
++import org.apache.logging.log4j.LogManager
++import org.polyfrost.oneconfig.api.notifications.v1.Notifications
++import org.polyfrost.polyplus.client.HippoCapes
++import org.polyfrost.polyplus.client.HippoPresence
++import org.polyfrost.polyplus.client.PolyPlusConfig
++import org.polyfrost.polyplus.client.gui.ConnectionScreen
++import org.polyfrost.polyplus.client.mirror.MirrorLink
++import org.polyfrost.polyplus.mixin.client.access.ScreenAccessor
++import java.io.BufferedInputStream
++import java.io.ByteArrayOutputStream
++import java.io.DataInputStream
++import java.io.InputStream
++import java.io.OutputStream
++import java.net.Inet4Address
++import java.net.Inet6Address
++import java.net.InetAddress
++import java.net.InetSocketAddress
++import java.net.ServerSocket
++import java.net.Socket
++import java.net.URI
++import java.net.http.HttpRequest
++import java.net.http.HttpResponse
++import java.security.MessageDigest
++import java.security.SecureRandom
++import java.time.Duration
++import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.atomic.AtomicBoolean
++import java.util.concurrent.atomic.AtomicInteger
++import java.util.concurrent.atomic.AtomicLong
++
++/**
++ * "Share my connection": friends with the host's invite code join Minecraft servers through the
++ * host's PC, so servers see the host's IP. Only Minecraft connections are passed on: the first
++ * thing a friend sends must be a Minecraft handshake, and LAN or local addresses are refused, so
++ * it can't be used to reach anything else on the host's network.
++ *
++ * Both sides run inside the game. The host listens on a TCP port (opened on the router with UPnP
++ * when possible) and speaks SOCKS5 with the invite code as username and password. Hippo's server
++ * only stores where to find a host for its invite lookup code, never the secret half.
++ */
++object HippoFriendProxy {
++    private val LOGGER = LogManager.getLogger("Hippo Client/Connection")
++    private const val CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
++    private const val PUBLISH_EVERY_MS = 4 * 60 * 1000L
++    private val random = SecureRandom()
++
++    // ---------------------------------------------------------------- host
++
++    class Friend(val id: Int, val name: String, val server: String, private val client: Socket, private val upstream: Socket) {
++        val since = System.currentTimeMillis()
++        val bytesUp = AtomicLong()
++        val bytesDown = AtomicLong()
++        fun close() {
++            runCatching { client.close() }
++            runCatching { upstream.close() }
++        }
++    }
++
++    val friends = ConcurrentHashMap<Int, Friend>()
++    private val nextId = AtomicInteger()
++    private val busy = AtomicBoolean(false)
++
++    @Volatile private var server: ServerSocket? = null
++    @Volatile private var lastPublish = 0L
++    @Volatile private var mappedPort = 0
++    @Volatile private var externalIp: String? = null
++    @Volatile var hostStatus: String = "Off"
++        private set
++    @Volatile var reachability: String = ""
++        private set
++    private var lastShare: Boolean? = null
++    private var started = false
++
++    val hosting: Boolean get() = server != null
++
++    fun start() {
++        if (started) return
++        started = true
++        ClientTickEvents.END_CLIENT_TICK.register(ClientTickEvents.EndTick { tick() })
++        ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
++            if (screen is JoinMultiplayerScreen && !MirrorLink.isMirror()) {
++                val button = Button.builder(Component.literal(statusLine())) {
++                    Minecraft.getInstance().setScreen(ConnectionScreen(screen))
++                }
++                    .tooltip(Tooltip.create(Component.literal("Share your connection with friends, or play through a friend's")))
++                    .bounds(4, 4, 170, 20)
++                    .build()
++                (screen as ScreenAccessor).polyplusAddRenderableWidget(button)
++            }
++        }
++        Runtime.getRuntime().addShutdownHook(Thread({ runCatching { stopHost(quiet = true) } }, "Hippo Client connection shutdown"))
++    }
++
++    private fun tick() {
++        if (MirrorLink.isMirror()) return
++        val want = PolyPlusConfig.shareConnection
++        if (want != lastShare && !busy.get()) {
++            lastShare = want
++            background { if (want) startHost() else stopHost(quiet = false) }
++        } else if (want && hosting && System.currentTimeMillis() - lastPublish > PUBLISH_EVERY_MS) {
++            lastPublish = System.currentTimeMillis()
++            background { publish() }
++        }
++    }
++
++    /** The invite friends type in: lookup code + secret key, shown as XXXX-XXXX-XXXX-XXXX */
++    fun inviteCode(): String {
++        ensureInvite()
++        val all = PolyPlusConfig.hostInviteCode + PolyPlusConfig.hostInviteKey
++        return all.chunked(4).joinToString("-")
++    }
++
++    fun copyInvite() {
++        val code = inviteCode()
++        Minecraft.getInstance().execute {
++            runCatching { Minecraft.getInstance().keyboardHandler.setClipboard(code) }
++            tell("Invite code copied: $code. Only give it to friends you trust.")
++        }
++    }
++
++    fun revoke() {
++        PolyPlusConfig.hostInviteCode = randomCode()
++        PolyPlusConfig.hostInviteKey = randomCode()
++        friends.values.forEach { it.close() }
++        friends.clear()
++        tell("New invite code made. The old one no longer works.")
++        if (hosting) background { publish() }
++    }
++
++    fun kick(id: Int) {
++        friends.remove(id)?.close()
++    }
++
++    fun openScreen() {
++        Minecraft.getInstance().execute {
++            Minecraft.getInstance().setScreen(ConnectionScreen(Minecraft.getInstance().screen))
++        }
++    }
++
++    fun statusLine(): String = when {
++        hosting -> "Sharing: ${friends.size} friend" + if (friends.size == 1) "" else "s"
++        PolyPlusConfig.playThroughFriend -> friendStatus.ifBlank { "Playing through a friend" }
++        else -> "Connection: Direct"
++    }
++
++    private fun ensureInvite() {
++        if (PolyPlusConfig.hostInviteCode.length != 8) PolyPlusConfig.hostInviteCode = randomCode()
++        if (PolyPlusConfig.hostInviteKey.length != 8) PolyPlusConfig.hostInviteKey = randomCode()
++    }
++
++    private fun randomCode(): String = (1..8).map { CODE_CHARS[random.nextInt(CODE_CHARS.length)] }.joinToString("")
++
++    private fun startHost() {
++        if (hosting) return
++        ensureInvite()
++        val port = PolyPlusConfig.hostPort.coerceIn(1024, 65535)
++        val socket = try {
++            ServerSocket(port, 16)
++        } catch (e: Exception) {
++            hostStatus = "Couldn't use port $port: ${e.message}"
++            tellError("Couldn't share your connection: port $port is in use.")
++            PolyPlusConfig.shareConnection = false
++            return
++        }
++        server = socket
++        hostStatus = "Starting..."
++        Thread({ acceptLoop(socket) }, "Hippo Client connection host").apply { isDaemon = true }.start()
++
++        val mapped = HippoUpnp.map(port)
++        if (mapped.ok) {
++            mappedPort = port
++            externalIp = mapped.externalIp
++            reachability = "Port $port opened on your router automatically."
++        } else {
++            reachability = "Your router didn't open port $port automatically. " +
++                "Forward TCP port $port to ${mapped.localIp ?: "this PC"} in your router settings, or friends can't connect."
++        }
++        publish()
++        tell("Sharing your connection. Copy your invite code in Hippo Client settings > Connection.")
++    }
++
++    private fun stopHost(quiet: Boolean) {
++        val socket = server ?: return
++        server = null
++        runCatching { socket.close() }
++        friends.values.forEach { it.close() }
++        friends.clear()
++        if (mappedPort != 0) {
++            runCatching { HippoUpnp.unmap(mappedPort) }
++            mappedPort = 0
++        }
++        hostStatus = "Off"
++        reachability = ""
++        runCatching { HippoCapes.signedPost("/proxy/stop", ByteArray(0), emptyMap()) }
++        if (!quiet) tell("Stopped sharing your connection.")
++    }
++
++    private fun publish() {
++        if (!hosting) return
++        lastPublish = System.currentTimeMillis()
++        try {
++            val name = runCatching { Minecraft.getInstance().user.name }.getOrNull().orEmpty()
++            val addr = externalIp?.let { "\"addr\":\"$it\"," } ?: ""
++            val json = "{$addr\"code\":\"${PolyPlusConfig.hostInviteCode}\",\"port\":${PolyPlusConfig.hostPort},\"name\":\"${name.filter { it.isLetterOrDigit() || it == '_' }}\"}"
++            val result = HippoCapes.signedPost("/proxy/host", json.toByteArray(), mapOf("Content-Type" to "application/json"))
++            hostStatus = if (result.statusCode() == 200) "Sharing at ${result.body().trim()}" else "Hippo's server said: ${result.body().trim()}"
++        } catch (e: Exception) {
++            hostStatus = "Couldn't reach Hippo's server, friends may not find you."
++            LOGGER.warn("Couldn't publish the shared connection", e)
++        }
++    }
++
++    private fun acceptLoop(socket: ServerSocket) {
++        while (!socket.isClosed) {
++            val client = try {
++                socket.accept()
++            } catch (e: Exception) {
++                break
++            }
++            Thread({ handle(client) }, "Hippo Client connection friend").apply { isDaemon = true }.start()
++        }
++    }
++
++    private class Handshake(val address: String, val nextState: Int)
++
++    private fun handle(client: Socket) {
++        var upstream: Socket? = null
++        var friendId = -1
++        try {
++            client.soTimeout = 10_000
++            client.tcpNoDelay = true
++            val input = DataInputStream(BufferedInputStream(client.getInputStream()))
++            val out = client.getOutputStream()
++
++            // SOCKS5 greeting: username/password is the only method accepted
++            if (input.readUnsignedByte() != 5) return
++            val methods = ByteArray(input.readUnsignedByte()).also { input.readFully(it) }
++            if (methods.none { it.toInt() == 2 }) {
++                out.write(byteArrayOf(5, 0xFF.toByte()))
++                return
++            }
++            out.write(byteArrayOf(5, 2))
++            out.flush()
++
++            if (input.readUnsignedByte() != 1) return
++            val user = ByteArray(input.readUnsignedByte()).also { input.readFully(it) }
++            val pass = ByteArray(input.readUnsignedByte()).also { input.readFully(it) }
++            val ok = MessageDigest.isEqual(user, PolyPlusConfig.hostInviteCode.toByteArray()) &&
++                MessageDigest.isEqual(pass, PolyPlusConfig.hostInviteKey.toByteArray())
++            out.write(byteArrayOf(1, if (ok) 0 else 1))
++            out.flush()
++            if (!ok) return
++
++            // CONNECT request
++            if (input.readUnsignedByte() != 5) return
++            val command = input.readUnsignedByte()
++            input.readUnsignedByte()
++            val host = when (input.readUnsignedByte()) {
++                1 -> InetAddress.getByAddress(ByteArray(4).also { input.readFully(it) }).hostAddress
++                4 -> InetAddress.getByAddress(ByteArray(16).also { input.readFully(it) }).hostAddress
++                3 -> String(ByteArray(input.readUnsignedByte()).also { input.readFully(it) }, Charsets.US_ASCII)
++                else -> return reply(out, 8)
++            }
++            val port = input.readUnsignedShort()
++            if (command != 1) return reply(out, 7)
++            val target = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return reply(out, 4)
++            if (!isPublic(target)) return reply(out, 2)
++            reply(out, 0)
++
++            // Minecraft only: the first packet must be a Minecraft handshake
++            val first = readPacket(input, 1024) ?: return
++            val handshake = parseHandshake(first) ?: return
++            val buffered = ByteArrayOutputStream()
++            buffered.write(frame(first))
++            val joining = handshake.nextState != 1
++            var name = "?"
++            if (joining) {
++                if (friends.size >= PolyPlusConfig.maxFriends.toInt().coerceAtLeast(1)) return
++                val second = runCatching { readPacket(input, 512) }.getOrNull()
++                if (second != null) {
++                    name = parseLoginName(second) ?: "?"
++                    buffered.write(frame(second))
++                }
++            }
++
++            val up = Socket()
++            up.connect(InetSocketAddress(target, port), 7_000)
++            up.tcpNoDelay = true
++            upstream = up
++            client.soTimeout = 0
++            up.getOutputStream().apply { write(buffered.toByteArray()); flush() }
++
++            val friend = Friend(nextId.incrementAndGet(), name, handshake.address.substringBefore('\u0000'), client, up)
++            if (joining) {
++                friendId = friend.id
++                friends[friend.id] = friend
++            }
++            val done = Thread({ copy(input, up.getOutputStream(), friend.bytesUp); friend.close() }, "Hippo Client connection up")
++            done.isDaemon = true
++            done.start()
++            copy(up.getInputStream(), out, friend.bytesDown)
++            friend.close()
++        } catch (e: Exception) {
++            LOGGER.debug("Shared connection closed", e)
++        } finally {
++            if (friendId >= 0) friends.remove(friendId)
++            runCatching { client.close() }
++            runCatching { upstream?.close() }
++        }
++    }
++
++    private fun reply(out: OutputStream, code: Int) {
++        out.write(byteArrayOf(5, code.toByte(), 0, 1, 0, 0, 0, 0, 0, 0))
++        out.flush()
++    }
++
++    private fun copy(from: InputStream, to: OutputStream, counter: AtomicLong) {
++        val buffer = ByteArray(16 * 1024)
++        try {
++            while (true) {
++                val n = from.read(buffer)
++                if (n < 0) break
++                to.write(buffer, 0, n)
++                to.flush()
++                counter.addAndGet(n.toLong())
++            }
++        } catch (_: Exception) {
++        }
++    }
++
++    /** No loopback, LAN, link-local, carrier-grade NAT or multicast addresses */
++    private fun isPublic(address: InetAddress): Boolean {
++        if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
++            address.isSiteLocalAddress || address.isMulticastAddress
++        ) return false
++        val b = address.address
++        if (address is Inet4Address) {
++            val a0 = b[0].toInt() and 0xFF
++            val a1 = b[1].toInt() and 0xFF
++            if (a0 == 0 || a0 >= 240) return false
++            if (a0 == 100 && a1 in 64..127) return false
++        }
++        if (address is Inet6Address && (b[0].toInt() and 0xFE) == 0xFC) return false
++        return true
++    }
++
++    // ---------------------------------------------------------------- Minecraft packet checks
++
++    private fun readVarInt(input: InputStream): Int {
++        var value = 0
++        for (i in 0 until 5) {
++            val b = input.read()
++            if (b < 0) throw java.io.EOFException()
++            value = value or ((b and 0x7F) shl (7 * i))
++            if (b and 0x80 == 0) return value
++        }
++        throw IllegalStateException("varint too long")
++    }
++
++    private fun readPacket(input: DataInputStream, limit: Int): ByteArray? {
++        val length = readVarInt(input)
++        if (length < 1 || length > limit) return null
++        return ByteArray(length).also { input.readFully(it) }
++    }
++
++    private fun writeVarInt(out: ByteArrayOutputStream, value: Int) {
++        var v = value
++        while (true) {
++            if (v and 0x7F.inv() == 0) {
++                out.write(v)
++                return
++            }
++            out.write((v and 0x7F) or 0x80)
++            v = v ushr 7
++        }
++    }
++
++    private fun frame(packet: ByteArray): ByteArray = ByteArrayOutputStream().also {
++        writeVarInt(it, packet.size)
++        it.write(packet)
++    }.toByteArray()
++
++    private fun parseHandshake(packet: ByteArray): Handshake? = runCatching {
++        val input = packet.inputStream()
++        if (readVarInt(input) != 0) return null
++        readVarInt(input) // protocol version
++        val length = readVarInt(input)
++        if (length < 1 || length > 1024) return null
++        val address = String(input.readNBytes(length), Charsets.UTF_8)
++        if (input.read() < 0 || input.read() < 0) return null // port
++        val next = readVarInt(input)
++        if (next !in 1..3) return null
++        Handshake(address, next)
++    }.getOrNull()
++
++    private fun parseLoginName(packet: ByteArray): String? = runCatching {
++        val input = packet.inputStream()
++        if (readVarInt(input) != 0) return null
++        val length = readVarInt(input)
++        if (length < 1 || length > 64) return null
++        String(input.readNBytes(length), Charsets.UTF_8).takeIf { it.length <= 16 }
++    }.getOrNull()
++
++    // ---------------------------------------------------------------- friend side
++
++    @Volatile var friendStatus: String = ""
++        private set
++
++    private class Host(val addr: String, val port: Int, val name: String)
++
++    /**
++     * Called from the game's connection code (MixinFriendProxyConnection). When playing through a
++     * friend, connects to the friend's PC, asks it to connect on to [address], and hands the game
++     * a local address that leads there. The game still tells the server the real server name.
++     * Throws with a readable message when the friend can't be reached.
++     */
++    @JvmStatic
++    fun route(address: InetSocketAddress): InetSocketAddress {
++        if (!PolyPlusConfig.playThroughFriend || MirrorLink.isMirror()) return address
++        val ip = address.address
++        if (ip != null && !isPublic(ip)) return address // LAN and singleplayer stay direct
++
++        val invite = PolyPlusConfig.friendInviteCode.uppercase().filter { it.isLetterOrDigit() }
++        if (invite.length != 16) fail("Enter your friend's invite code in Hippo Client settings > Connection.")
++        val lookupCode = invite.substring(0, 8)
++        val key = invite.substring(8)
++
++        val host = lookup(lookupCode)
++        val remote = Socket()
++        try {
++            remote.connect(InetSocketAddress(host.addr, host.port), 7_000)
++        } catch (e: Exception) {
++            runCatching { remote.close() }
++            cached = null
++            friendStatus = "${host.name} is offline"
++            fail("Couldn't reach ${host.name}'s PC. Their game may be closed, or their router isn't letting friends in.")
++        }
++        try {
++            remote.soTimeout = 10_000
++            remote.tcpNoDelay = true
++            socksConnect(remote, lookupCode, key, address, host.name)
++            remote.soTimeout = 0
++        } catch (e: Exception) {
++            runCatching { remote.close() }
++            throw e
++        }
++        friendStatus = "Playing through ${host.name}"
++        return forward(remote)
++    }
++
++    @Volatile private var cached: Pair<String, Host>? = null
++    @Volatile private var cachedAt = 0L
++
++    private fun lookup(code: String): Host {
++        cached?.let { (c, host) -> if (c == code && System.currentTimeMillis() - cachedAt < 60_000) return host }
++        val found = lookupNow(code)
++        cached = code to found
++        cachedAt = System.currentTimeMillis()
++        return found
++    }
++
++    private fun lookupNow(code: String): Host {
++        val response = try {
++            val request = HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}/proxy/$code"))
++                .timeout(Duration.ofSeconds(8)).GET().build()
++            HippoCapes.http.send(request, HttpResponse.BodyHandlers.ofString())
++        } catch (e: Exception) {
++            fail("Couldn't reach Hippo's server to find your friend.")
++        }
++        if (response.statusCode() == 404) {
++            friendStatus = "Friend offline"
++            fail("Your friend isn't sharing their connection right now. Their game may be closed, or the invite code is old.")
++        }
++        val parts = response.body().trim().split(' ')
++        if (response.statusCode() != 200 || parts.size < 3) fail("Hippo's server gave an odd answer. Try again.")
++        return Host(parts[0], parts[1].toIntOrNull() ?: fail("Hippo's server gave an odd answer. Try again."), parts[2])
++    }
++
++    private fun socksConnect(socket: Socket, user: String, pass: String, target: InetSocketAddress, hostName: String) {
++        val input = DataInputStream(socket.getInputStream())
++        val out = socket.getOutputStream()
++        out.write(byteArrayOf(5, 1, 2))
++        out.flush()
++        if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 2) fail("$hostName's PC didn't answer like Hippo Client.")
++
++        val auth = ByteArrayOutputStream()
++        auth.write(1)
++        auth.write(user.length)
++        auth.write(user.toByteArray())
++        auth.write(pass.length)
++        auth.write(pass.toByteArray())
++        out.write(auth.toByteArray())
++        out.flush()
++        input.readUnsignedByte()
++        if (input.readUnsignedByte() != 0) {
++            friendStatus = "Invite code rejected"
++            fail("$hostName's PC rejected your invite code. Ask them for a new one.")
++        }
++
++        val request = ByteArrayOutputStream()
++        request.write(byteArrayOf(5, 1, 0))
++        val ip = target.address
++        when {
++            ip is Inet4Address -> { request.write(1); request.write(ip.address) }
++            ip is Inet6Address -> { request.write(4); request.write(ip.address) }
++            else -> {
++                val name = target.hostString.toByteArray(Charsets.US_ASCII)
++                request.write(3)
++                request.write(name.size)
++                request.write(name)
++            }
++        }
++        request.write(target.port ushr 8)
++        request.write(target.port and 0xFF)
++        out.write(request.toByteArray())
++        out.flush()
++
++        if (input.readUnsignedByte() != 5) fail("$hostName's PC didn't answer like Hippo Client.")
++        val result = input.readUnsignedByte()
++        input.readUnsignedByte()
++        when (input.readUnsignedByte()) {
++            1 -> input.readFully(ByteArray(4))
++            4 -> input.readFully(ByteArray(16))
++            3 -> input.readFully(ByteArray(input.readUnsignedByte()))
++        }
++        input.readUnsignedShort()
++        if (result != 0) fail(
++            when (result) {
++                2 -> "$hostName's connection doesn't allow that address."
++                4 -> "$hostName's PC couldn't find that server."
++                else -> "$hostName's PC couldn't connect to that server."
++            }
++        )
++    }
++
++    /** A one-use local port that the game connects to; everything is passed on to [remote] */
++    private fun forward(remote: Socket): InetSocketAddress {
++        val local = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
++        local.soTimeout = 15_000
++        Thread({
++            val game = try {
++                local.accept()
++            } catch (e: Exception) {
++                runCatching { remote.close() }
++                return@Thread
++            } finally {
++                runCatching { local.close() }
++            }
++            game.tcpNoDelay = true
++            val up = Thread({
++                copy(game.getInputStream(), remote.getOutputStream(), AtomicLong())
++                runCatching { remote.close() }
++                runCatching { game.close() }
++            }, "Hippo Client friend connection up")
++            up.isDaemon = true
++            up.start()
++            copy(remote.getInputStream(), game.getOutputStream(), AtomicLong())
++            runCatching { remote.close() }
++            runCatching { game.close() }
++        }, "Hippo Client friend connection").apply { isDaemon = true }.start()
++        return InetSocketAddress(InetAddress.getLoopbackAddress(), local.localPort)
++    }
++
++    private fun fail(message: String): Nothing = throw IllegalStateException(message)
++
++    // ---------------------------------------------------------------- messages
++
++    private fun background(work: () -> Unit) {
++        if (!busy.compareAndSet(false, true)) return
++        Thread({
++            try {
++                work()
++            } catch (e: Exception) {
++                LOGGER.warn("Hippo connection sharing failed", e)
++            } finally {
++                busy.set(false)
++            }
++        }, "Hippo Client connection").apply { isDaemon = true }.start()
++    }
++
++    private fun tell(message: String) {
++        Minecraft.getInstance().execute { runCatching { Notifications.info("Hippo Connection", message) } }
++    }
++
++    private fun tellError(message: String) {
++        Minecraft.getInstance().execute { runCatching { Notifications.error("Hippo Connection", message) } }
++    }
++}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/friendproxy/HippoUpnp.kt b/src/main/kotlin/org/polyfrost/polyplus/client/friendproxy/HippoUpnp.kt
+new file mode 100644
+index 0000000..3952b3f
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/friendproxy/HippoUpnp.kt
+@@ -0,0 +1,122 @@
++package org.polyfrost.polyplus.client.friendproxy
++
++import org.apache.logging.log4j.LogManager
++import org.polyfrost.polyplus.client.HippoCapes
++import java.net.DatagramPacket
++import java.net.DatagramSocket
++import java.net.InetAddress
++import java.net.InetSocketAddress
++import java.net.SocketTimeoutException
++import java.net.URI
++import java.net.http.HttpRequest
++import java.net.http.HttpResponse
++import java.time.Duration
++
++/**
++ * Asks the home router to open a port for friends (UPnP IGD), without any extra libraries:
++ * finds the router with an SSDP search, reads its description, then sends AddPortMapping.
++ */
++object HippoUpnp {
++    private val LOGGER = LogManager.getLogger("Hippo Client/UPnP")
++
++    class Result(val ok: Boolean, val externalIp: String?, val localIp: String?)
++
++    private class Gateway(val control: URI, val service: String, val localIp: String)
++
++    @Volatile private var gateway: Gateway? = null
++
++    fun map(port: Int): Result {
++        val gw = gateway ?: discover().also { gateway = it } ?: return Result(false, null, localGuess())
++        val args = "<NewRemoteHost></NewRemoteHost><NewExternalPort>$port</NewExternalPort><NewProtocol>TCP</NewProtocol>" +
++            "<NewInternalPort>$port</NewInternalPort><NewInternalClient>${gw.localIp}</NewInternalClient>" +
++            "<NewEnabled>1</NewEnabled><NewPortMappingDescription>Hippo Client</NewPortMappingDescription>" +
++            "<NewLeaseDuration>0</NewLeaseDuration>"
++        val added = soap(gw, "AddPortMapping", args)
++        if (added?.first != 200) {
++            LOGGER.info("Router refused the port mapping: {}", added?.second?.take(300))
++            return Result(false, null, gw.localIp)
++        }
++        val ip = soap(gw, "GetExternalIPAddress", "")?.second
++            ?.let { Regex("<NewExternalIPAddress>\\s*([0-9.]+)\\s*</NewExternalIPAddress>").find(it)?.groupValues?.get(1) }
++        return Result(true, ip, gw.localIp)
++    }
++
++    fun unmap(port: Int) {
++        val gw = gateway ?: return
++        soap(gw, "DeletePortMapping", "<NewRemoteHost></NewRemoteHost><NewExternalPort>$port</NewExternalPort><NewProtocol>TCP</NewProtocol>")
++    }
++
++    private fun discover(): Gateway? {
++        val locations = LinkedHashSet<String>()
++        try {
++            DatagramSocket().use { socket ->
++                socket.soTimeout = 2_500
++                val group = InetSocketAddress(InetAddress.getByName("239.255.255.250"), 1900)
++                for (target in listOf("urn:schemas-upnp-org:device:InternetGatewayDevice:1", "urn:schemas-upnp-org:service:WANIPConnection:1")) {
++                    val search = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: $target\r\n\r\n"
++                    val bytes = search.toByteArray()
++                    socket.send(DatagramPacket(bytes, bytes.size, group))
++                }
++                val buffer = ByteArray(2048)
++                val deadline = System.currentTimeMillis() + 3_000
++                while (System.currentTimeMillis() < deadline) {
++                    val packet = DatagramPacket(buffer, buffer.size)
++                    try {
++                        socket.receive(packet)
++                    } catch (_: SocketTimeoutException) {
++                        break
++                    }
++                    String(packet.data, 0, packet.length).lineSequence()
++                        .firstOrNull { it.lowercase().startsWith("location:") }
++                        ?.substringAfter(':')?.trim()?.let { locations += it }
++                }
++            }
++        } catch (e: Exception) {
++            LOGGER.info("UPnP search failed: {}", e.message)
++        }
++        for (location in locations) {
++            val found = runCatching { describe(URI.create(location)) }.getOrNull()
++            if (found != null) return found
++        }
++        return null
++    }
++
++    private fun describe(location: URI): Gateway? {
++        val request = HttpRequest.newBuilder(location).timeout(Duration.ofSeconds(4)).GET().build()
++        val xml = HippoCapes.http.send(request, HttpResponse.BodyHandlers.ofString()).body()
++        val base = Regex("<URLBase>\\s*([^<]+)\\s*</URLBase>").find(xml)?.groupValues?.get(1)?.let { URI.create(it) } ?: location
++        for (block in Regex("<service>(.*?)</service>", RegexOption.DOT_MATCHES_ALL).findAll(xml)) {
++            val body = block.groupValues[1]
++            val type = Regex("<serviceType>\\s*([^<]+)\\s*</serviceType>").find(body)?.groupValues?.get(1)?.trim() ?: continue
++            if (!type.contains("WANIPConnection") && !type.contains("WANPPPConnection")) continue
++            val control = Regex("<controlURL>\\s*([^<]+)\\s*</controlURL>").find(body)?.groupValues?.get(1)?.trim() ?: continue
++            val local = DatagramSocket().use {
++                it.connect(InetAddress.getByName(location.host), location.port.takeIf { p -> p > 0 } ?: 80)
++                it.localAddress.hostAddress
++            }
++            return Gateway(base.resolve(control), type, local)
++        }
++        return null
++    }
++
++    private fun soap(gw: Gateway, action: String, args: String): Pair<Int, String>? = runCatching {
++        val envelope = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
++            "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:$action xmlns:u=\"${gw.service}\">" +
++            args + "</u:$action></s:Body></s:Envelope>"
++        val request = HttpRequest.newBuilder(gw.control)
++            .timeout(Duration.ofSeconds(5))
++            .header("Content-Type", "text/xml; charset=\"utf-8\"")
++            .header("SOAPAction", "\"${gw.service}#$action\"")
++            .POST(HttpRequest.BodyPublishers.ofString(envelope))
++            .build()
++        val response = HippoCapes.http.send(request, HttpResponse.BodyHandlers.ofString())
++        response.statusCode() to response.body()
++    }.onFailure { LOGGER.info("UPnP {} failed: {}", action, it.message) }.getOrNull()
++
++    private fun localGuess(): String? = runCatching {
++        DatagramSocket().use {
++            it.connect(InetAddress.getByName("1.1.1.1"), 53)
++            it.localAddress.hostAddress
++        }
++    }.getOrNull()
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt
 index bfaad66..796f359 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/AccountSwitcher.kt
@@ -5808,6 +6646,131 @@ index 8aa3944..975c52f 100644
          }
      }
  
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/ConnectionScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/ConnectionScreen.kt
+new file mode 100644
+index 0000000..1d2261f
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/ConnectionScreen.kt
+@@ -0,0 +1,119 @@
++@file:OptIn(ExperimentalOneConfigUiApi::class, ExperimentalDesignUiApi::class)
++
++package org.polyfrost.polyplus.client.gui
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.width
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import kotlinx.coroutines.delay
++import net.minecraft.client.gui.screens.Screen
++import org.polyfrost.design.ui.ExperimentalDesignUiApi
++import org.polyfrost.design.ui.components.Text
++import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
++import org.polyfrost.polyplus.client.PolyPlusConfig
++import org.polyfrost.polyplus.client.friendproxy.HippoFriendProxy
++
++/**
++ * Hippo Client > Connection: share your connection with friends, or play through a friend's.
++ * Opened from the Multiplayer screen's connection button or from Hippo Client settings.
++ */
++class ConnectionScreen(previousScreen: Screen?) : OverlayScreen(previousScreen) {
++
++    private companion object {
++        val Panel = Color(0xB0101010)
++        val Body = TextStyle(fontSize = 14.sp, color = Color.White)
++        val Dim = TextStyle(fontSize = 12.sp, color = Color(0xFFB0B0B0))
++        val Title = TextStyle(fontSize = 20.sp, color = Color.White)
++        val Heading = TextStyle(fontSize = 16.sp, color = Color.White)
++    }
++
++    @Composable
++    override fun content(onClose: () -> Unit) {
++        // Redraw once a second so the friends list and data counts stay current
++        var tick by remember { mutableIntStateOf(0) }
++        LaunchedEffect(Unit) {
++            while (true) {
++                delay(1000)
++                tick++
++            }
++        }
++        val refresh = tick
++
++        Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) {
++            Column(
++                Modifier.width(640.dp).background(Panel).padding(20.dp),
++                verticalArrangement = Arrangement.spacedBy(10.dp),
++            ) {
++                Text("Connection", style = Title)
++
++                Text("Share my connection", style = Heading)
++                Text("Friends with your invite code join servers through your PC, so servers see your IP. Everything they do shows up as you, and it adds some ping for them.", style = Dim)
++                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
++                    McButton(
++                        if (PolyPlusConfig.shareConnection) "Sharing: On" else "Sharing: Off",
++                        { PolyPlusConfig.shareConnection = !PolyPlusConfig.shareConnection },
++                        Modifier.width(180.dp),
++                    )
++                    McButton("Copy invite code", { HippoFriendProxy.copyInvite() }, Modifier.width(200.dp))
++                    McButton("New code", { HippoFriendProxy.revoke() }, Modifier.width(140.dp))
++                }
++                if (PolyPlusConfig.shareConnection) {
++                    Text(HippoFriendProxy.hostStatus, style = Dim)
++                    if (HippoFriendProxy.reachability.isNotBlank()) Text(HippoFriendProxy.reachability, style = Dim)
++                    val friends = HippoFriendProxy.friends.values.sortedBy { it.since }
++                    if (friends.isEmpty()) {
++                        Text("Nobody is playing through your connection right now.", style = Dim)
++                    } else {
++                        for (friend in friends) {
++                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
++                                Text(
++                                    "${friend.name} on ${friend.server}  ·  ${megabytes(friend.bytesUp.get() + friend.bytesDown.get())}",
++                                    style = Body,
++                                )
++                                Spacer(Modifier.weight(1f))
++                                McButton("Kick", { HippoFriendProxy.kick(friend.id) }, Modifier.width(100.dp))
++                            }
++                        }
++                    }
++                }
++
++                Text("Play through a friend", style = Heading)
++                Text("Join servers through a friend's shared connection. Enter their invite code in Hippo Client settings > Connection. Applies the next time you join a server.", style = Dim)
++                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
++                    McButton(
++                        if (PolyPlusConfig.playThroughFriend) "Through a friend: On" else "Through a friend: Off",
++                        { PolyPlusConfig.playThroughFriend = !PolyPlusConfig.playThroughFriend },
++                        Modifier.width(240.dp),
++                    )
++                    if (PolyPlusConfig.playThroughFriend) Text(HippoFriendProxy.friendStatus.ifBlank { "Not connected yet" }, style = Body)
++                }
++
++                Row {
++                    Spacer(Modifier.weight(1f))
++                    McButton("Done", onClose, Modifier.width(160.dp))
++                }
++            }
++        }
++    }
++
++    private fun megabytes(bytes: Long): String = "%.1f MB".format(bytes / 1048576.0)
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MainMenuReplacement.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/MainMenuReplacement.kt
 index 7aed22e..b80f8ea 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/MainMenuReplacement.kt
@@ -17404,10 +18367,10 @@ zFf^d07;P!_uG#lHu;!+nvE$z$0BEKLN^elZQnrJE5<Z9e`BF-~zjzX@GZ+A}9s_S1
 g^j@KcNvaMFgs<mW*Wi2~002N$QA?pz&Mff%0lWAOr~m)}
 
 diff --git a/src/main/resources/mixins.polyplus.json b/src/main/resources/mixins.polyplus.json
-index 1f684ee..5a9a9a8 100644
+index 1f684ee..0562a95 100644
 --- a/src/main/resources/mixins.polyplus.json
 +++ b/src/main/resources/mixins.polyplus.json
-@@ -189,6 +189,28 @@
+@@ -189,6 +189,30 @@
      //"client.MixinSoundsScreen",
      "client.MixinScreenWatermark",
      //? if > 1.8.9
@@ -17420,6 +18383,8 @@ index 1f684ee..5a9a9a8 100644
 +    "client.MixinRecordingRenderTarget",
 +    //? if > 1.8.9
 +    "client.MixinMirrorConnection",
++    //? if > 1.8.9
++    "client.MixinFriendProxyConnection",
 +    //? if > 1.8.9
 +    "client.MixinMirrorGameRenderer",
 +    //? if > 1.8.9
@@ -17436,7 +18401,7 @@ index 1f684ee..5a9a9a8 100644
      "client.MixinWatermarkMouse",
      "client.MixinServerSelectionList",
      //? if = 1.8.9
-@@ -385,6 +407,7 @@
+@@ -385,6 +409,7 @@
      "compat.spatialgui.MixinSpatialGUIClient",
      //? if > 1.8.9
      "compat.fabric.MixinClientPlayNetworkAddon",
