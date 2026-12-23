@@ -1676,10 +1676,10 @@ index 0000000..3ef328d
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
 new file mode 100644
-index 0000000..d70ddeb
+index 0000000..f9424e3
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoPresence.kt
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,96 @@
 +package org.polyfrost.polyplus.client
 +
 +import org.apache.logging.log4j.LogManager
@@ -1725,6 +1725,7 @@ index 0000000..d70ddeb
 +        HippoCapes.start()
 +        org.polyfrost.polyplus.client.friendproxy.HippoFriendProxy.start()
 +        org.polyfrost.polyplus.client.hidden.HiddenAccounts.start()
++        HippoQueueAlerts.start()
 +        Thread({
 +            while (true) {
 +                runCatching { beat() }.onFailure { LOGGER.debug("Presence check failed", it) }
@@ -1774,6 +1775,182 @@ index 0000000..d70ddeb
 +        online = ids
 +        HippoCapes.update(capes)
 +    }
++}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoQueueAlerts.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoQueueAlerts.kt
+new file mode 100644
+index 0000000..a3dc33a
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoQueueAlerts.kt
+@@ -0,0 +1,170 @@
++package org.polyfrost.polyplus.client
++
++import com.sun.net.httpserver.HttpExchange
++import com.sun.net.httpserver.HttpServer
++import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.contentOrNull
++import kotlinx.serialization.json.jsonPrimitive
++import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
++import net.minecraft.client.Minecraft
++import net.minecraft.client.resources.sounds.SimpleSoundInstance
++import net.minecraft.sounds.SoundEvents
++//? if >= 26.3 {
++import com.mojang.blaze3d.platform.InputConstants
++//?} else {
++/*import org.lwjgl.glfw.GLFW
++*///?}
++import org.apache.logging.log4j.LogManager
++import org.polyfrost.oneconfig.api.notifications.v1.Notification
++import org.polyfrost.oneconfig.api.notifications.v1.Notifications
++import org.polyfrost.polyplus.client.mirror.MirrorLink
++import java.net.InetAddress
++import java.net.InetSocketAddress
++import java.security.MessageDigest
++import java.security.SecureRandom
++import java.util.concurrent.Executors
++
++/**
++ * Queue alerts from the Waitlist Joiner browser extension.
++ *
++ * Listens on 127.0.0.1 only (never the network) for POST /hippo-alert with the pairing key.
++ * "queue" shows a toast with a chime; "call" rings until you press Enter or 2 minutes pass.
++ */
++object HippoQueueAlerts {
++    private val LOGGER = LogManager.getLogger("Hippo Client/Queue alerts")
++    const val PORT = 25599
++    private const val MAX_BODY = 4096
++    private const val RING_MS = 2 * 60 * 1000L
++
++    private var server: HttpServer? = null
++    private var started = false
++
++    @Volatile private var ringingUntil = 0L
++    private var ringTick = 0
++    private var callNotice: Notification? = null
++
++    fun start() {
++        if (started || MirrorLink.isMirror()) return
++        started = true
++        ensureKey()
++        ClientTickEvents.END_CLIENT_TICK.register(ClientTickEvents.EndTick { tick() })
++    }
++
++    // ---- Pairing key ----
++
++    private fun ensureKey() {
++        if (PolyPlusConfig.queueAlertsKey.length < 16) {
++            val bytes = ByteArray(12).also { SecureRandom().nextBytes(it) }
++            PolyPlusConfig.queueAlertsKey = bytes.joinToString("") { "%02x".format(it) }
++            runCatching { PolyPlusConfig.save() }
++        }
++    }
++
++    fun copyKey() {
++        ensureKey()
++        runCatching { Minecraft.getInstance().keyboardHandler.setClipboard(PolyPlusConfig.queueAlertsKey) }
++        runCatching { Notifications.info("Queue alerts", "Pairing key copied. Paste it into Waitlist Joiner's Hippo box.") }
++    }
++
++    // ---- Local receiver ----
++
++    private fun sync() {
++        val want = PolyPlusConfig.queueAlerts
++        if (want && server == null) open() else if (!want && server != null) close()
++    }
++
++    private fun open() {
++        try {
++            val s = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), PORT), 0)
++            s.executor = Executors.newSingleThreadExecutor { Thread(it, "Hippo Client queue alerts").apply { isDaemon = true } }
++            s.createContext("/hippo-alert") { ex -> runCatching { handle(ex) }.onFailure { runCatching { ex.sendResponseHeaders(500, -1); ex.close() } } }
++            s.start()
++            server = s
++        } catch (e: Exception) {
++            LOGGER.warn("Couldn't start queue alerts on port {}: {}", PORT, e.message)
++            server = null
++        }
++    }
++
++    private fun close() {
++        runCatching { server?.stop(0) }
++        server = null
++    }
++
++    private fun handle(ex: HttpExchange) {
++        if (ex.requestMethod == "OPTIONS") {
++            ex.responseHeaders.add("Access-Control-Allow-Origin", "*")
++            ex.responseHeaders.add("Access-Control-Allow-Headers", "Content-Type, X-Hippo-Key")
++            ex.responseHeaders.add("Access-Control-Allow-Private-Network", "true")
++            ex.sendResponseHeaders(204, -1); ex.close(); return
++        }
++        if (ex.requestMethod != "POST") { ex.sendResponseHeaders(405, -1); ex.close(); return }
++        val given = ex.requestHeaders.getFirst("X-Hippo-Key").orEmpty()
++        val key = PolyPlusConfig.queueAlertsKey
++        if (key.isEmpty() || !MessageDigest.isEqual(given.toByteArray(), key.toByteArray())) {
++            ex.sendResponseHeaders(401, -1); ex.close(); return
++        }
++        val body = ex.requestBody.use { it.readNBytes(MAX_BODY + 1) }
++        if (body.size > MAX_BODY) { ex.sendResponseHeaders(413, -1); ex.close(); return }
++        val json = runCatching { Json.parseToJsonElement(String(body)) as JsonObject }.getOrNull()
++        if (json == null) { ex.sendResponseHeaders(400, -1); ex.close(); return }
++        val level = json["level"]?.jsonPrimitive?.contentOrNull ?: "queue"
++        val title = (json["title"]?.jsonPrimitive?.contentOrNull ?: "Waitlist").take(80)
++        val text = (json["body"]?.jsonPrimitive?.contentOrNull ?: "").take(200)
++        ex.responseHeaders.add("Access-Control-Allow-Origin", "*")
++        ex.sendResponseHeaders(204, -1); ex.close()
++        Minecraft.getInstance().execute { if (level == "call") call(title, text) else queued(title, text) }
++    }
++
++    // ---- What the player sees and hears ----
++
++    private fun queued(title: String, text: String) {
++        runCatching { Notifications.success(title, text.ifBlank { "Joined a queue." }) }
++        play(1.2f)
++    }
++
++    private fun call(title: String, text: String) {
++        callNotice?.let { runCatching { Notifications.dismiss(it) } }
++        callNotice = runCatching {
++            Notifications.warning(title, (text.ifBlank { "You're being called for a test." }) + "  Press Enter to stop the ringing.", RING_MS)
++        }.getOrNull()
++        ringingUntil = System.currentTimeMillis() + RING_MS
++        ringTick = 0
++    }
++
++    private fun stopRinging() {
++        ringingUntil = 0L
++        callNotice?.let { runCatching { Notifications.dismiss(it) } }
++        callNotice = null
++    }
++
++    private fun tick() {
++        sync()
++        if (ringingUntil == 0L) return
++        if (System.currentTimeMillis() > ringingUntil || enterDown()) { stopRinging(); return }
++        // Two-note ring every 1.5 seconds
++        when (ringTick % 30) {
++            0 -> play(1.0f)
++            4 -> play(1.5f)
++        }
++        ringTick++
++    }
++
++    private fun play(pitch: Float) {
++        runCatching {
++            //~ if >= 26.4 'NOTE_BLOCK_BELL.value()' -> 'NOTE_BLOCK_BELL'
++            val sound = SoundEvents.NOTE_BLOCK_BELL.value()
++            Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(sound, pitch, 1.0f))
++        }
++    }
++
++    private fun enterDown(): Boolean = runCatching {
++        val mc = Minecraft.getInstance()
++        //? if >= 26.3 {
++        InputConstants.isKeyDown(mc.window, InputConstants.KEY_RETURN)
++        //?} else {
++        /*GLFW.glfwGetKey(mc.window.handle(), GLFW.GLFW_KEY_ENTER) == GLFW.GLFW_PRESS
++        *///?}
++    }.getOrDefault(false)
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoWindowIcon.kt
 new file mode 100644
@@ -2844,7 +3021,7 @@ index d669db0..a809d03 100644
                      )
                  } else {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-index 6e29458..13a12f4 100644
+index 6e29458..46a1c29 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 @@ -7,12 +7,14 @@ import org.polyfrost.oneconfig.api.config.v1.Config
@@ -2929,7 +3106,7 @@ index 6e29458..13a12f4 100644
      )
      var oneConfigSection = true
  
-@@ -146,18 +152,154 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -146,18 +152,174 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @JvmStatic @Include
      var hudFirstAsked = false
  
@@ -2990,8 +3167,7 @@ index 6e29458..13a12f4 100644
 +        title = "Share my connection",
 +        description = "Friends with your invite code can join servers through your PC, so servers see your IP. Everything they do shows up as you, and it adds some ping for them.",
 +        subcategory = "Connection",
-     )
--    var watermarkEnabled = false
++    )
 +    var shareConnection = false
 +
 +    @JvmStatic
@@ -3031,11 +3207,9 @@ index 6e29458..13a12f4 100644
 +        text = "Open",
 +    )
 +    fun openConnectionScreen() = org.polyfrost.polyplus.client.friendproxy.HippoFriendProxy.openScreen()
- 
-     @JvmStatic
-     @Switch(
--        title = "OneClient Window Title",
--        description = "Show OneClient and your Minecraft version in the game window's title.",
++
++    @JvmStatic
++    @Switch(
 +        title = "Play through a friend",
 +        description = "Join servers through a friend's shared connection. Applies the next time you join a server.",
 +        subcategory = "Connection",
@@ -3050,6 +3224,27 @@ index 6e29458..13a12f4 100644
 +        subcategory = "Connection",
 +    )
 +    var friendInviteCode = ""
++
++    @JvmStatic
++    @Switch(
++        title = "Queue alerts",
++        description = "Lets the Waitlist Joiner browser extension tell you in game when it joins a tier-test queue, and ring when you're called. Only listens on your own PC.",
++        subcategory = "Connection",
++    )
++    var queueAlerts = true
++
++    @JvmStatic
++    @Button(
++        title = "Queue alerts pairing key",
++        description = "Copy this into the Hippo box in Waitlist Joiner's settings.",
++        subcategory = "Connection",
++        text = "Copy",
+     )
+-    var watermarkEnabled = false
++    fun copyQueueAlertsKey() = HippoQueueAlerts.copyKey()
++
++    @JvmStatic @Include
++    var queueAlertsKey = ""
 +
 +    @JvmStatic @Include
 +    var hostInviteCode = ""
@@ -3075,9 +3270,11 @@ index 6e29458..13a12f4 100644
 +        max = 100f,
 +    )
 +    var menuBlur = 0f
-+
-+    @JvmStatic
-+    @Switch(
+ 
+     @JvmStatic
+     @Switch(
+-        title = "OneClient Window Title",
+-        description = "Show OneClient and your Minecraft version in the game window's title.",
 +        title = "Darken behind inventories",
 +        description = "Darken and blur the game behind your inventory, chests and other containers, like vanilla Minecraft does.",
 +    )
@@ -3090,7 +3287,7 @@ index 6e29458..13a12f4 100644
          subcategory = "Watermark",
      )
      var oneClientWindowTitle = true
-@@ -313,8 +455,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -313,8 +475,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
  
      @JvmStatic
      @Switch(
@@ -3101,7 +3298,7 @@ index 6e29458..13a12f4 100644
      )
      var showPolyPlusIndicator = true
  
-@@ -346,7 +488,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -346,7 +508,8 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          category = "Multiplayer",
          subcategory = "Voice",
      )
@@ -3111,7 +3308,7 @@ index 6e29458..13a12f4 100644
  
      @JvmStatic
      @Switch(
-@@ -373,7 +516,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -373,7 +536,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          category = "Multiplayer",
          subcategory = "Voice",
      )
@@ -3120,7 +3317,7 @@ index 6e29458..13a12f4 100644
          PartyVoice.onPushToTalk(state)
          true
      }
-@@ -614,9 +757,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -614,9 +777,9 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Socials Menu",
          subcategory = "Keybinds",
@@ -3132,7 +3329,7 @@ index 6e29458..13a12f4 100644
          if (state) {
              SocialOverlay.toggle()
          }
-@@ -626,7 +769,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -626,7 +789,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Emote Wheel",
          subcategory = "Keybinds",
@@ -3141,7 +3338,7 @@ index 6e29458..13a12f4 100644
      )
      var emoteWheelKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          EmoteWheelKeybind.onKeybindState(state)
-@@ -648,7 +791,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -648,7 +811,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Join a duo emote someone asked you to do",
      )
@@ -3150,7 +3347,7 @@ index 6e29458..13a12f4 100644
          DuoEmotes.onAcceptKey(state)
          true
      }
-@@ -658,7 +801,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -658,7 +821,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Say no to a duo emote someone asked you to do",
      )
@@ -3159,7 +3356,7 @@ index 6e29458..13a12f4 100644
          DuoEmotes.onDeclineKey(state)
          true
      }
-@@ -666,7 +809,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -666,7 +829,7 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
      @Keybind(
          title = "Open Wardrobe",
          subcategory = "Keybinds",
@@ -3168,7 +3365,7 @@ index 6e29458..13a12f4 100644
      )
      var wardrobeKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          if (state) {
-@@ -716,12 +859,86 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -716,12 +879,86 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Tap to ping what you're looking at. Hold to choose a ping.",
      )
