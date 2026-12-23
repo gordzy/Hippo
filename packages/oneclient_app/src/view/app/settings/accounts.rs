@@ -119,6 +119,8 @@ impl Component for SettingsAccounts {
                 "oneclient.settings.accounts.section.your_accounts",
             )))
             .children(rows)
+            .child(section_header("Hippo account"))
+            .child(DiscordAccount)
             .maybe_child(show_offline.read().then(|| {
                 offline_dialog(
                     username,
@@ -690,5 +692,104 @@ inventory::submit! {
         description: "oneclient.layout.search.nav.accounts.description",
         keywords: &["account", "login", "microsoft", "msa"],
         route: Route::SettingsAccounts {},
+    }
+}
+
+/// Optional "Sign in with Discord" for Hippo's social features. Capes stay with the Minecraft account.
+#[derive(PartialEq)]
+struct DiscordAccount;
+
+impl Component for DiscordAccount {
+    fn render(&self) -> impl IntoElement {
+        let mut account = use_state(crate::hippo_account::current);
+        let mut busy = use_state(|| false);
+        let mut note = use_state(String::new);
+
+        let sign_in = move |_| {
+            if *busy.peek() {
+                return;
+            }
+            busy.set(true);
+            note.set("Approve Hippo in the Discord tab that just opened...".into());
+            spawn(async move {
+                match crate::hippo_account::sign_in().await {
+                    Ok(signed_in) => {
+                        note.set(String::new());
+                        account.set(Some(signed_in));
+                    }
+                    Err(err) => note.set(err),
+                }
+                busy.set(false);
+            });
+        };
+        let sign_out = move |_| {
+            spawn(async move {
+                crate::hippo_account::sign_out().await;
+                account.set(None);
+                note.set("Signed out of your Hippo account.".into());
+            });
+        };
+
+        let signed_in = account.read().clone();
+        let (title, subtitle) = match &signed_in {
+            Some(a) => (a.name.clone(), format!("Signed in with Discord as @{}", a.username)),
+            None => (
+                "Not signed in".to_string(),
+                "Optional. Sign in with Discord so friends and invites go by your Discord name. Capes stay with your Minecraft account."
+                    .to_string(),
+            ),
+        };
+        let button = match signed_in {
+            Some(_) => Button::new().secondary().on_press(sign_out).child(label().text("Sign out")),
+            None => Button::new()
+                .primary()
+                .disabled(*busy.read())
+                .on_press(sign_in)
+                .child(label().text(if *busy.read() { "Waiting for Discord..." } else { "Sign in with Discord" })),
+        };
+
+        rect()
+            .vertical()
+            .width(Size::fill())
+            .spacing(8.)
+            .padding(Gaps::new_all(16.))
+            .corner_radius(rounded(12.))
+            .background(colors::page_elevated())
+            .child(
+                rect()
+                    .horizontal()
+                    .width(Size::fill())
+                    .content(Content::Flex)
+                    .cross_align(Alignment::Center)
+                    .spacing(12.)
+                    .child(
+                        rect()
+                            .vertical()
+                            .width(Size::flex(1.0))
+                            .spacing(2.)
+                            .child(
+                                label()
+                                    .text(title)
+                                    .font_size(text_size(16.))
+                                    .font_weight(FontWeight::SEMI_BOLD)
+                                    .max_lines(1)
+                                    .color(colors::fg_primary()),
+                            )
+                            .child(
+                                label()
+                                    .text(subtitle)
+                                    .font_size(text_size(12.))
+                                    .color(colors::fg_secondary()),
+                            ),
+                    )
+                    .child(button),
+            )
+            .maybe_child((!note.read().is_empty()).then(|| {
+                label()
+                    .text(note.read().clone())
+                    .font_size(text_size(12.))
+                    .color(colors::fg_secondary())
+            }))
+            .into_element()
     }
 }

@@ -4,6 +4,7 @@ mod relocating;
 mod startup;
 
 pub mod app;
+pub(crate) use app::hippo_game_dirs;
 pub mod chat;
 pub mod console;
 pub mod onboarding;

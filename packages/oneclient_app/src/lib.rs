@@ -12,6 +12,7 @@ pub mod essential;
 pub mod invite_join;
 pub mod events;
 pub mod hooks;
+pub mod hippo_account;
 pub(crate) mod i18n;
 mod install;
 mod keyboard_shortcuts;

@@ -78,7 +78,7 @@ const LAUNCHER_FILE: &str = "launcher-settings.json";
 const CURRENT_FILE: &str = "current-settings.json";
 
 /// Every game folder a Hippo instance can use: the shared one and each instance with its own
-fn game_dirs() -> Vec<PathBuf> {
+pub(crate) fn game_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Ok(shared) = oneclient_common::paths::shared_minecraft_dir() {
         dirs.push(shared);

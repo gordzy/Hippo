@@ -706,6 +706,8 @@ pub async fn start_launcher(
 
     crate::hooks::invalidate_profile_queries().await;
     crate::updater::spawn_update_check(auto_update, state.services.events.clone());
+    // New instances get the Hippo sign-in too (it's optional; nothing happens if signed out)
+    tokio::spawn(crate::hippo_account::sync_to_games());
     Ok(())
 }
 

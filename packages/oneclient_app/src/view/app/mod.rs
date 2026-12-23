@@ -80,6 +80,7 @@ pub(crate) use clusters::{
 };
 pub use debug::Debug;
 pub use hippo_mods::HippoMods;
+pub(crate) use hippo_mods::game_dirs as hippo_game_dirs;
 pub use hippo_skins::HippoSkins;
 pub use home::Home;
 pub use stats::Stats;
