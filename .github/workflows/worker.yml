@@ -9,11 +9,28 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
+      DISCORD_CLIENT_SECRET: ${{ secrets.DISCORD_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - name: Check the server code parses
         run: node --check server/presence-worker.js
-      - uses: cloudflare/wrangler-action@v3
+      # Discord sign-in secrets are pushed to the worker once both are added in GitHub
+      - name: Deploy with Discord sign-in secrets
+        if: env.DISCORD_CLIENT_ID != '' && env.DISCORD_CLIENT_SECRET != ''
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 1721b4e16b57bb5447ed214b1c8ccffd
+          workingDirectory: server
+          command: deploy
+          secrets: |
+            DISCORD_CLIENT_ID
+            DISCORD_CLIENT_SECRET
+      - name: Deploy
+        if: env.DISCORD_CLIENT_ID == '' || env.DISCORD_CLIENT_SECRET == ''
+        uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 1721b4e16b57bb5447ed214b1c8ccffd
