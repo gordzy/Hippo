@@ -82,6 +82,11 @@ export default {
       if (url.pathname === "/proxy/stop" && request.method === "POST") return await proxyStop(request, env);
       const proxy = url.pathname.match(/^\/proxy\/([A-Z0-9]{8})$/);
       if (proxy && request.method === "GET") return await proxyLookup(proxy[1], env);
+      if (url.pathname === "/auth/discord/start" && request.method === "GET") return await authStart(url, env);
+      if (url.pathname === "/auth/discord/callback" && request.method === "GET") return await authCallback(url, env);
+      if (url.pathname === "/auth/poll" && request.method === "POST") return await authPoll(request, env);
+      if (url.pathname === "/auth/signout" && request.method === "POST") return await authSignOut(request, env);
+      if (url.pathname === "/me" && request.method === "GET") return await me(request, env);
       return text("Hippo Client presence", 404);
     } catch (e) {
       return text("server error: " + e.message, 500);
@@ -100,6 +105,18 @@ async function beat(request, env) {
     // Players who stopped playing drop out on their own
     env.DB.prepare("DELETE FROM presence WHERE seen < ?1").bind(now - SEEN_FOR_MS),
   ]);
+  // Signed in with Discord: remember which Minecraft account they're on right now (no linking step)
+  const account = await sessionAccount(request, env);
+  if (account) {
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO accounts_current (mc_uuid, discord_id, seen) VALUES (?1, ?2, ?3) " +
+          "ON CONFLICT(mc_uuid) DO UPDATE SET discord_id = ?2, seen = ?3",
+      ).bind(id, account.discord_id, now),
+      env.DB.prepare("DELETE FROM accounts_current WHERE seen < ?1").bind(now - SEEN_FOR_MS),
+      env.DB.prepare("UPDATE accounts SET last_seen = ?2 WHERE discord_id = ?1").bind(account.discord_id, now),
+    ]);
+  }
   const { results } = await env.DB.prepare(
     "SELECT p.id, c.updated, c.frames, c.frame_ms, c.prefer_official FROM presence p LEFT JOIN capes c ON c.id = p.id",
   ).all();
@@ -573,6 +590,170 @@ function cleanTitle(raw) {
 
 function clamp(n, lo, hi) {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : lo;
+}
+
+// Optional Hippo accounts: "Sign in with Discord".
+//
+// The launcher makes a random state and a PKCE verifier, opens the browser at /auth/discord/start
+// with the state and the verifier's SHA-256 (the challenge), then polls /auth/poll with the
+// verifier. Only the program that started the sign-in can collect the token. Discord's side uses
+// this worker's client secret (worker secrets DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET).
+// Hippo session tokens are random; only their SHA-256 is stored.
+const AUTH_STATE = /^[A-Za-z0-9_-]{32,128}$/;
+const AUTH_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
+const AUTH_PENDING_MS = 10 * 60 * 1000;
+const SESSION_MS = 90 * 86400000;
+const AUTH_CALLBACK = "https://hippo.gordzyy.workers.dev/auth/discord/callback";
+
+async function authStart(url, env) {
+  if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) return text("Discord sign-in isn't set up yet", 503);
+  const state = url.searchParams.get("state") || "";
+  const challenge = url.searchParams.get("challenge") || "";
+  if (!AUTH_STATE.test(state) || !AUTH_CHALLENGE.test(challenge)) return text("bad sign-in request", 400);
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM auth_pending WHERE created < ?1").bind(now - AUTH_PENDING_MS),
+    env.DB.prepare("INSERT OR IGNORE INTO auth_pending (state, challenge, token, created) VALUES (?1, ?2, NULL, ?3)")
+      .bind(state, challenge, now),
+  ]);
+  const to = new URL("https://discord.com/oauth2/authorize");
+  to.searchParams.set("response_type", "code");
+  to.searchParams.set("client_id", env.DISCORD_CLIENT_ID);
+  to.searchParams.set("scope", "identify");
+  to.searchParams.set("state", state);
+  to.searchParams.set("redirect_uri", AUTH_CALLBACK);
+  return Response.redirect(to.toString(), 302);
+}
+
+async function authCallback(url, env) {
+  const state = url.searchParams.get("state") || "";
+  if (!AUTH_STATE.test(state)) return page("Sign-in failed", "Something went wrong. Go back to Hippo and try again.", 400);
+  const pending = await env.DB.prepare("SELECT token, created FROM auth_pending WHERE state = ?1").bind(state).first();
+  if (!pending || pending.token || pending.created < Date.now() - AUTH_PENDING_MS) {
+    return page("Sign-in expired", "Go back to Hippo and press Sign in with Discord again.", 400);
+  }
+  if (url.searchParams.get("error")) {
+    await env.DB.prepare("DELETE FROM auth_pending WHERE state = ?1").bind(state).run();
+    return page("Sign-in cancelled", "You can close this tab.", 200);
+  }
+  const code = url.searchParams.get("code") || "";
+  const tokenRes = await fetch("https://discord.com/api/oauth2/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: env.DISCORD_CLIENT_ID,
+      client_secret: env.DISCORD_CLIENT_SECRET,
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: AUTH_CALLBACK,
+    }),
+  });
+  if (!tokenRes.ok) return page("Sign-in failed", "Discord didn't accept the sign-in. Try again from Hippo.", 502);
+  const { access_token } = await tokenRes.json();
+  const userRes = await fetch("https://discord.com/api/users/@me", { headers: { Authorization: "Bearer " + access_token } });
+  if (!userRes.ok) return page("Sign-in failed", "Couldn't read your Discord profile. Try again from Hippo.", 502);
+  const user = await userRes.json();
+  if (!/^[0-9]{5,25}$/.test(String(user.id))) return page("Sign-in failed", "Discord sent an unexpected reply.", 502);
+  const now = Date.now();
+  const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO accounts (discord_id, username, global_name, avatar, created, last_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?5) " +
+        "ON CONFLICT(discord_id) DO UPDATE SET username = ?2, global_name = ?3, avatar = ?4, last_seen = ?5",
+    ).bind(String(user.id), String(user.username || ""), user.global_name ? String(user.global_name) : null, user.avatar ? String(user.avatar) : null, now),
+    env.DB.prepare("INSERT INTO sessions (token_hash, discord_id, created, expires) VALUES (?1, ?2, ?3, ?4)")
+      .bind(await sha256Hex(token), String(user.id), now, now + SESSION_MS),
+    env.DB.prepare("DELETE FROM sessions WHERE expires < ?1").bind(now),
+    env.DB.prepare("UPDATE auth_pending SET token = ?2 WHERE state = ?1").bind(state, token),
+  ]);
+  const name = user.global_name || user.username || "you";
+  return page("You're signed in to Hippo", "Welcome, " + name + ". You can close this tab and go back to Hippo.", 200);
+}
+
+async function authPoll(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return text("bad request", 400);
+  }
+  const state = String(body.state || "");
+  const verifier = String(body.verifier || "");
+  if (!AUTH_STATE.test(state) || !/^[A-Za-z0-9_-]{43,128}$/.test(verifier)) return text("bad request", 400);
+  const pending = await env.DB.prepare("SELECT challenge, token, created FROM auth_pending WHERE state = ?1").bind(state).first();
+  if (!pending || pending.created < Date.now() - AUTH_PENDING_MS) return text("expired", 410);
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  if (challenge !== pending.challenge) return text("wrong verifier", 403);
+  if (!pending.token) return text("waiting", 202, { "Cache-Control": "no-store" });
+  await env.DB.prepare("DELETE FROM auth_pending WHERE state = ?1").bind(state).run();
+  const account = await accountForToken(pending.token, env);
+  return json({ token: pending.token, account: publicAccount(account) });
+}
+
+async function authSignOut(request, env) {
+  const token = bearer(request);
+  if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?1").bind(await sha256Hex(token)).run();
+  return text("signed out");
+}
+
+async function me(request, env) {
+  const account = await sessionAccount(request, env);
+  if (!account) return text("not signed in", 401);
+  return json(publicAccount(account));
+}
+
+function bearer(request) {
+  const header = request.headers.get("Authorization") || "";
+  const m = header.match(/^Bearer ([A-Za-z0-9_-]{20,128})$/);
+  return m ? m[1] : null;
+}
+
+async function sessionAccount(request, env) {
+  const token = bearer(request);
+  return token ? await accountForToken(token, env) : null;
+}
+
+async function accountForToken(token, env) {
+  return await env.DB.prepare(
+    "SELECT a.discord_id, a.username, a.global_name, a.avatar FROM sessions s JOIN accounts a ON a.discord_id = s.discord_id " +
+      "WHERE s.token_hash = ?1 AND s.expires >= ?2",
+  ).bind(await sha256Hex(token), Date.now()).first();
+}
+
+function publicAccount(a) {
+  if (!a) return null;
+  return {
+    id: a.discord_id,
+    username: a.username,
+    name: a.global_name || a.username,
+    avatar: a.avatar ? "https://cdn.discordapp.com/avatars/" + a.discord_id + "/" + a.avatar + ".png?size=128" : null,
+  };
+}
+
+async function sha256Hex(textValue) {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(textValue)));
+  return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function b64url(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function json(value, status = 200) {
+  return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+}
+
+function page(title, message, status) {
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const html =
+    "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>" +
+    esc(title) +
+    "</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0d;color:#eee;font:16px system-ui,sans-serif}" +
+    "main{max-width:420px;padding:32px;text-align:center}h1{font-size:22px;color:#a99bc4;margin:0 0 12px}p{color:#bbb;margin:0}</style></head>" +
+    "<body><main><h1>" + esc(title) + "</h1><p>" + esc(message) + "</p></main></body></html>";
+  return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
 function text(body, status = 200, headers = {}) {
