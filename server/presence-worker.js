@@ -78,6 +78,10 @@ export default {
       if (url.pathname === "/update/part" && request.method === "PUT") return await updatePart(request, url, env);
       if (url.pathname === "/update/finish" && request.method === "POST") return await updateFinish(request, url, env);
       if (url.pathname === "/update/publish" && request.method === "POST") return await updatePublish(request, env);
+      if (url.pathname === "/proxy/host" && request.method === "POST") return await proxyHost(request, env);
+      if (url.pathname === "/proxy/stop" && request.method === "POST") return await proxyStop(request, env);
+      const proxy = url.pathname.match(/^\/proxy\/([A-Z0-9]{8})$/);
+      if (proxy && request.method === "GET") return await proxyLookup(proxy[1], env);
       return text("Hippo Client presence", 404);
     } catch (e) {
       return text("server error: " + e.message, 500);
@@ -573,4 +577,70 @@ function clamp(n, lo, hi) {
 
 function text(body, status = 200, headers = {}) {
   return new Response(body, { status, headers: { "Content-Type": "text/plain", ...headers } });
+}
+
+// ---- Friend proxy ("Share my connection") ----
+// A host's game registers its invite lookup code here with a signed request and re-sends it every
+// few minutes. Friends look the code up to find where to connect. The secret half of the invite
+// never reaches this server: the host's game checks it itself.
+const PROXY_TTL_MS = 10 * 60 * 1000;
+const PROXY_CODE = /^[A-Z0-9]{8}$/;
+
+function publicIPv4(addr) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(addr || ""));
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  if ([m[1], m[2], m[3], m[4]].some((x) => Number(x) > 255)) return false;
+  if (a === 10 || a === 127 || a === 0 || a >= 224) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  if (a === 192 && b === 168) return false;
+  if (a === 169 && b === 254) return false;
+  if (a === 100 && b >= 64 && b <= 127) return false;
+  return true;
+}
+
+async function proxyHost(request, env) {
+  const body = new Uint8Array(await request.arrayBuffer());
+  const id = await verify(request, "/proxy/host", body, env);
+  if (!id) return text("could not confirm your Minecraft account", 401);
+  let info;
+  try {
+    info = JSON.parse(new TextDecoder().decode(body));
+  } catch (e) {
+    return text("bad request", 400);
+  }
+  const code = String(info.code || "");
+  const port = Number(info.port);
+  if (!PROXY_CODE.test(code) || !Number.isInteger(port) || port < 1024 || port > 65535) return text("bad request", 400);
+  const name = String(info.name || "").replace(/[^A-Za-z0-9_]/g, "").slice(0, 16) || "a friend";
+  const seen = request.headers.get("CF-Connecting-IP") || "";
+  const addr = publicIPv4(info.addr) ? info.addr : seen;
+  if (!addr) return text("could not tell your address", 400);
+  const now = Date.now();
+  await env.DB.prepare("DELETE FROM proxy_hosts WHERE updated < ?1").bind(now - PROXY_TTL_MS).run();
+  const taken = await env.DB.prepare("SELECT owner FROM proxy_hosts WHERE code = ?1").bind(code).first();
+  if (taken && taken.owner !== id) return text("that invite code is taken, make a new one", 409);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM proxy_hosts WHERE owner = ?1 AND code != ?2").bind(id, code),
+    env.DB.prepare(
+      "INSERT INTO proxy_hosts (code, owner, name, addr, port, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6) " +
+        "ON CONFLICT(code) DO UPDATE SET name = ?3, addr = ?4, port = ?5, updated = ?6"
+    ).bind(code, id, name, addr, port, now),
+  ]);
+  return text(addr + " " + port);
+}
+
+async function proxyStop(request, env) {
+  const id = await verify(request, "/proxy/stop", new Uint8Array(await request.arrayBuffer()), env);
+  if (!id) return text("could not confirm your Minecraft account", 401);
+  await env.DB.prepare("DELETE FROM proxy_hosts WHERE owner = ?1").bind(id).run();
+  return text("stopped");
+}
+
+async function proxyLookup(code, env) {
+  const row = await env.DB.prepare("SELECT addr, port, name FROM proxy_hosts WHERE code = ?1 AND updated >= ?2")
+    .bind(code, Date.now() - PROXY_TTL_MS)
+    .first();
+  if (!row) return text("not hosting", 404, { "Cache-Control": "no-store" });
+  return text(row.addr + " " + row.port + " " + row.name, 200, { "Cache-Control": "no-store" });
 }
