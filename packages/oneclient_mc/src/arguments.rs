@@ -140,11 +140,21 @@ pub fn performance_flags(
         if !heap_chosen {
             flags.push(format!("-XX:SoftMaxHeapSize={}M", mem_max / 2));
         }
+        // Hand idle memory back to Windows after 30 s instead of the default 5 minutes,
+        // so a game sitting in the menu doesn't keep its peak heap
+        if !custom_args.iter().any(|arg| arg.contains("ZUncommitDelay")) {
+            flags.push("-XX:ZUncommitDelay=30".to_string());
+        }
     } else if use_g1 {
         flags.push("-XX:+UseG1GC".to_string());
         flags.push("-XX:+ParallelRefProcEnabled".to_string());
         flags.push("-XX:MaxGCPauseMillis=50".to_string());
         flags.push("-XX:+ExplicitGCInvokesConcurrent".to_string());
+        // Return unused heap to the OS while idle (menus, AFK): G1 runs a light collection every
+        // 15 s when nothing else has, and gives back what it freed. Java 12+ only.
+        if java_major >= 12 && !custom_args.iter().any(|arg| arg.contains("G1PeriodicGCInterval")) {
+            flags.push("-XX:G1PeriodicGCInterval=15000".to_string());
+        }
     }
 
     if compact_headers {
@@ -866,6 +876,7 @@ mod tests {
                     "-XX:+ParallelRefProcEnabled".to_string(),
                     "-XX:MaxGCPauseMillis=50".to_string(),
                     "-XX:+ExplicitGCInvokesConcurrent".to_string(),
+                    "-XX:G1PeriodicGCInterval=15000".to_string(),
                 ],
                 "{mem}M should get no hand-picked sizing"
             );
@@ -1020,6 +1031,7 @@ mod tests {
                 "-Xms512M",
                 "-XX:+UseZGC",
                 "-XX:SoftMaxHeapSize=8192M",
+                "-XX:ZUncommitDelay=30",
                 "-XX:+UseCompactObjectHeaders"
             ]
         );
@@ -1035,6 +1047,7 @@ mod tests {
                 "-XX:+ParallelRefProcEnabled",
                 "-XX:MaxGCPauseMillis=50",
                 "-XX:+ExplicitGCInvokesConcurrent",
+                "-XX:G1PeriodicGCInterval=15000",
             ],
             "a start size above the maximum is refused by the JVM outright"
         );
