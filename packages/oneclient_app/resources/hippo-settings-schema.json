@@ -209,6 +209,104 @@
     "title": "API URL",
     "kind": "dropdown",
     "description": "The URL used for the Hippo Client API. Only change if you know what you're doing."
+   },
+   {
+    "key": "tree:PolyPlusConfig:healthIndicators",
+    "title": "Health indicators",
+    "kind": "switch",
+    "description": "Show hearts and a health number above players and mobs.",
+    "subcategory": "Health Indicators",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:healthIndicatorsOverlay",
+    "title": "Overlay",
+    "kind": "switch",
+    "description": "Draw health indicators in the recording overlay instead of the game, so they stay out of recordings. The overlay shows a bar and number, not hearts.",
+    "subcategory": "Health Indicators",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusConfig:hiShowHearts",
+    "title": "Hearts",
+    "kind": "switch",
+    "description": "Show hearts above players and mobs.",
+    "subcategory": "Health Indicators",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:hiShowNumber",
+    "title": "Number",
+    "kind": "switch",
+    "description": "Show their health as a number.",
+    "subcategory": "Health Indicators",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusConfig:hiShowMobs",
+    "title": "Mobs",
+    "kind": "switch",
+    "description": "Show indicators above mobs as well as players.",
+    "subcategory": "Health Indicators",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:hiExactSelf",
+    "title": "Exact own hearts",
+    "kind": "switch",
+    "description": "Fill your own hearts to your exact health instead of whole and half hearts.",
+    "subcategory": "Health Indicators",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusConfig:hiPredictive",
+    "title": "Predictive health",
+    "kind": "switch",
+    "description": "Work out other players' health yourself from the hits and healing you can see, instead of trusting what the server sends.",
+    "subcategory": "Health Indicators",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusConfig:hiHudMode",
+    "title": "On-screen number shows",
+    "kind": "dropdown",
+    "description": "What the Health Number HUD shows. Add it and move it in the HUD editor.",
+    "subcategory": "Health Indicators",
+    "value": 2,
+    "options": [
+     "You",
+     "Last hit",
+     "You + last hit"
+    ]
+   },
+   {
+    "key": "tree:PolyPlusConfig:kbDisplay",
+    "title": "KB display",
+    "kind": "switch",
+    "description": "Work out the angle between where you aimed on your last hit and the direction to the player you hit. Add the KB Display HUD in the HUD editor to see it.",
+    "subcategory": "KB Display",
+    "value": false
+   },
+   {
+    "key": "tree:PolyPlusConfig:kbOnlyBonusHits",
+    "title": "Only bonus knockback hits",
+    "kind": "switch",
+    "description": "Only count hits that carry bonus knockback (sprint hits or a Knockback enchant).",
+    "subcategory": "KB Display",
+    "value": true
+   },
+   {
+    "key": "tree:PolyPlusConfig:kbFormat",
+    "title": "Format",
+    "kind": "dropdown",
+    "description": "How the angle is shown.",
+    "subcategory": "KB Display",
+    "value": 0,
+    "options": [
+     "0-180 with arrow",
+     "Under/over 180",
+     "Plain number"
+    ]
    }
   ]
  },
