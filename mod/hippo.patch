@@ -31,6 +31,1045 @@ index 077ba56..56923bf 100644
                  "minor_mc_version" to minecraftPredicate,
                  "oneconfig_version" to oneconfigVersion,
                  "polycompose_version" to polycomposeVersion,
+diff --git a/src/main/java/org/polyfrost/polyplus/client/healthindicators/HealthHolder.java b/src/main/java/org/polyfrost/polyplus/client/healthindicators/HealthHolder.java
+new file mode 100644
+index 0000000..df66e65
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/client/healthindicators/HealthHolder.java
+@@ -0,0 +1,28 @@
++package org.polyfrost.polyplus.client.healthindicators;
++
++/**
++ * Duck interface mixed into LivingEntityRenderState. In 1.21.11 the renderer only sees the
++ * render state, not the entity, so health is copied across during extractRenderState.
++ */
++public interface HealthHolder {
++	void lighthealth$set(float health, float maxHealth, float absorption, boolean show, boolean mob);
++
++	float lighthealth$health();
++
++	float lighthealth$maxHealth();
++
++	float lighthealth$absorption();
++
++	boolean lighthealth$show();
++
++	boolean lighthealth$mob();
++
++	void lighthealth$setId(int id);
++
++	/** The server's own values, for dual-bar testing. */
++	void lighthealth$setReal(float health, float max, float absorption);
++
++	float[] lighthealth$real();
++
++	int lighthealth$id();
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/client/healthindicators/HeartDrawer.java b/src/main/java/org/polyfrost/polyplus/client/healthindicators/HeartDrawer.java
+new file mode 100644
+index 0000000..6f336eb
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/client/healthindicators/HeartDrawer.java
+@@ -0,0 +1,71 @@
++package org.polyfrost.polyplus.client.healthindicators;
++
++import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.renderer.RenderPipelines;
++import net.minecraft.resources.Identifier;
++
++/** GUI-space heart drawing for your own HUD and the menu preview. */
++public final class HeartDrawer {
++	private HeartDrawer() {}
++
++	private static Identifier sprite(String name) {
++		return Identifier.withDefaultNamespace("hud/heart/" + name);
++	}
++
++
++	/** Your own health bar, laid out like vanilla, with exact fills. */
++	public static void drawHud(GuiGraphics g, int x, int y, int rowHeight, float health, float max, float absorb, boolean hardcore) {
++		int total = HeartMath.slots(max, absorb);
++		int base = HeartMath.baseSlots(max);
++		for (int i = total - 1; i >= 0; i--) {
++			int hx = x + (i % 10) * 8;
++			int hy = y - (i / 10) * rowHeight;
++			g.blitSprite(RenderPipelines.GUI_TEXTURED, sprite(hardcore ? "container_hardcore" : "container"), hx, hy, 9, 9);
++			float fill = HeartMath.fill(i, health, max, absorb, true);
++			if (fill <= 0f) continue;
++			boolean gold = i >= base;
++			String name = gold ? (hardcore ? "absorbing_hardcore_full" : "absorbing_full") : (hardcore ? "hardcore_full" : "full");
++			cropped(g, sprite(name), hx, hy, fill, -1);
++		}
++	}
++
++	/** Menu preview: hearts with the current settings, bottom-centred at (cx, bottomY). Returns the height used. */
++	public static int drawPreview(GuiGraphics g, LightHealthConfig cfg, float cx, float bottomY, float health, float max, float absorb, float sc) {
++		int total = HeartMath.slots(max, absorb);
++		int base = HeartMath.baseSlots(max);
++		int perRowCfg = cfg.heartsPerRow;
++		int perRow = Math.min(total, perRowCfg);
++		int rows = (total + perRowCfg - 1) / perRowCfg;
++		float step = 8f * cfg.spacing;
++		float widthPx = (perRow - 1) * step + 9;
++
++		var pose = g.pose();
++		pose.pushMatrix();
++		pose.translate(cx, bottomY);
++		pose.scale(sc, sc);
++		for (int k = 0; k < total; k++) {
++			int i = cfg.leftOnTop ? total - 1 - k : k; // later = in front
++			int hx = Math.round(-widthPx / 2f + (i % perRowCfg) * step);
++			int hy = -(i / perRowCfg) * 10 - 9;
++			g.blitSprite(RenderPipelines.GUI_TEXTURED, sprite("container"), hx, hy, 9, 9);
++			float fill = HeartMath.fill(i, health, max, absorb, cfg.exactOthers);
++			if (fill <= 0f) continue;
++			boolean gold = i >= base;
++			if (!cfg.exactOthers && fill == 0.5f) {
++				g.blitSprite(RenderPipelines.GUI_TEXTURED, sprite(gold ? "absorbing_half" : "half"), hx, hy, 9, 9);
++			} else {
++				cropped(g, sprite(gold ? "absorbing_full" : "full"), hx, hy, fill, -1);
++			}
++		}
++		pose.popMatrix();
++		return Math.round((rows * 10) * sc);
++	}
++
++	/** Draws a 9x9 sprite cropped from the left to the given fill. */
++	private static void cropped(GuiGraphics g, Identifier id, int x, int y, float fill, int argb) {
++		int w = Math.max(0, Math.min(9, Math.round(HeartMath.cropPixels(fill))));
++		if (w <= 0) return;
++		// sprite is 9x9: draw the left w pixels of it
++		g.blitSprite(RenderPipelines.GUI_TEXTURED, id, 9, 9, 0, 0, x, y, w, 9, argb);
++	}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/client/healthindicators/HeartMath.java b/src/main/java/org/polyfrost/polyplus/client/healthindicators/HeartMath.java
+new file mode 100644
+index 0000000..2fe883a
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/client/healthindicators/HeartMath.java
+@@ -0,0 +1,67 @@
++package org.polyfrost.polyplus.client.healthindicators;
++
++import net.minecraft.util.Mth;
++
++/** Works out what each heart slot shows. Shared by the world hearts, the menu preview and your own HUD. */
++public final class HeartMath {
++	private HeartMath() {}
++
++	/** Heart art covers pixels 1..8 of the 9px sprite, so partial fills are cropped inside that range. */
++	public static float cropPixels(float fill) {
++		if (fill <= 0f) return 0f;
++		if (fill >= 1f) return 9f;
++		return 1f + 7f * fill;
++	}
++
++	/** Number of heart slots: max health hearts plus absorption hearts. */
++	public static int slots(float max, float absorb) {
++		return Mth.ceil(max / 2f) + Mth.ceil(absorb(absorb) / 2f);
++	}
++
++	public static int baseSlots(float max) {
++		return Mth.ceil(max / 2f);
++	}
++
++	/** Tiny leftover absorption (under a quarter heart) is treated as none. */
++	public static float absorb(float a) {
++		return a < 0.5f ? 0f : a;
++	}
++
++	/**
++	 * Fill for slot i (0..1). Exact: 1 HP = half a heart, 0.4 HP = 40% of the half.
++	 * Vanilla: any amount in a half rounds up to that half, like the normal HUD.
++	 */
++	public static float fill(int i, float health, float max, float absorb, boolean exact) {
++		int base = baseSlots(max);
++		float amount;
++		if (i < base) {
++			amount = Math.min(health, max) - i * 2f;
++		} else {
++			amount = absorb(absorb) - (i - base) * 2f;
++		}
++		if (amount <= 0f) return 0f;
++		if (exact) return Math.min(1f, amount / 2f);
++		return amount > 1f ? 1f : 0.5f;
++	}
++
++	/** Colour for a health fraction using the gradient stops (low -> high). */
++	public static int gradient(float frac, int[] stops) {
++		if (stops.length == 0) return 0xFFFFFF;
++		if (stops.length == 1) return stops[0];
++		frac = Mth.clamp(frac, 0f, 1f);
++		float pos = frac * (stops.length - 1);
++		int a = Math.min((int) pos, stops.length - 2);
++		float t = pos - a;
++		int c1 = stops[a], c2 = stops[a + 1];
++		int r = (int) Mth.lerp(t, (c1 >> 16) & 255, (c2 >> 16) & 255);
++		int g = (int) Mth.lerp(t, (c1 >> 8) & 255, (c2 >> 8) & 255);
++		int b = (int) Mth.lerp(t, c1 & 255, c2 & 255);
++		return (r << 16) | (g << 8) | b;
++	}
++
++	public static String number(float health, float absorb) {
++		String s = String.format("%.2f", health);
++		if (absorb(absorb) > 0f) s += " +" + String.format("%.2f", absorb);
++		return s;
++	}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/client/healthindicators/HudNumber.java b/src/main/java/org/polyfrost/polyplus/client/healthindicators/HudNumber.java
+new file mode 100644
+index 0000000..c703346
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/client/healthindicators/HudNumber.java
+@@ -0,0 +1,22 @@
++package org.polyfrost.polyplus.client.healthindicators;
++
++import net.minecraft.client.Minecraft;
++import net.minecraft.world.entity.LivingEntity;
++
++/** The last thing you hit, for the on-screen number (HealthNumberHud). */
++public final class HudNumber {
++	private HudNumber() {}
++
++	private static LivingEntity lastHit;
++
++	public static void onHit(LivingEntity e) {
++		lastHit = e;
++	}
++
++	/** The last thing you hit, if it's still loaded (in render distance). */
++	public static LivingEntity target() {
++		Minecraft mc = Minecraft.getInstance();
++		if (lastHit == null || lastHit.isRemoved() || mc.level == null || lastHit.level() != mc.level) return null;
++		return lastHit;
++	}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/client/healthindicators/IndicatorLayout.java b/src/main/java/org/polyfrost/polyplus/client/healthindicators/IndicatorLayout.java
+new file mode 100644
+index 0000000..252bc22
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/client/healthindicators/IndicatorLayout.java
+@@ -0,0 +1,96 @@
++package org.polyfrost.polyplus.client.healthindicators;
++
++import org.polyfrost.polyplus.client.healthindicators.LightHealthConfig.NumberPos;
++
++/**
++ * Works out where the hearts and number go, in blocks relative to the name-tag anchor
++ * (the point vanilla draws the name from). +y is up. Used by both the world renderer and the menu preview,
++ * so the preview always matches the game. The name tag itself is never moved.
++ */
++public final class IndicatorLayout {
++	/** One name-tag line (vanilla uses 9 * 1.15 text px). */
++	public static final double LINE = 9 * 1.15 * 0.025;
++	/** Height of the text itself. */
++	public static final double TEXT = 9 * 0.025;
++	private static final double GAP = 0.05;
++
++	public boolean showNumber, showHearts;
++	/** Top edge of the number text and its left edge. */
++	public double numberTop, numberLeft;
++	/** Bottom of the hearts block and its horizontal centre. */
++	public double heartsBottom, heartsCentreX;
++	/** Top edges of the server below-name line and the name. */
++	public double scoreTop, nameTop;
++	/** -1 / 1 when the number is joined onto the name (left / right), 0 otherwise. */
++	public int numberInName;
++
++	public static IndicatorLayout compute(LightHealthConfig c, boolean hearts, boolean number, boolean hasName, boolean hasScore,
++			int numberTextPx, int nameTextPx, int totalHearts) {
++		IndicatorLayout l = new IndicatorLayout();
++		l.showHearts = hearts && totalHearts > 0;
++		l.showNumber = number;
++		NumberPos pos = c.effectiveNumberPos(l.showHearts);
++		if (!hasName && pos.besideName()) pos = NumberPos.ABOVE_NAME;
++		double ns = c.numberScale, hs = c.scale;
++		double numW = numberTextPx * 0.025 * ns;
++		double numH = TEXT * ns;
++
++		int perRow = Math.max(1, Math.min(totalHearts, c.heartsPerRow));
++		int rows = Math.max(1, (totalHearts + c.heartsPerRow - 1) / c.heartsPerRow);
++		double heartsW = ((perRow - 1) * 8 * c.spacing + 9) * 0.025 * hs;
++		double heartsH = (rows * 10 - 1) * 0.025 * hs;
++		double rowH = 9 * 0.025 * hs;
++
++		double top;
++		l.numberLeft = -numW / 2;
++		if (hasName) {
++			// Vanilla: server line at the anchor, the name one line above it.
++			l.scoreTop = 0;
++			l.nameTop = hasScore ? LINE : 0;
++			top = l.nameTop;
++			if (l.showNumber && pos == NumberPos.ABOVE_NAME) {
++				l.numberTop = top + GAP / 2 + numH;
++				top = l.numberTop;
++			} else if (l.showNumber && pos.besideName() && c.centreWithNumber) {
++				// Joined onto the name itself (JoinedName), so the tag draws it. Nothing to draw here.
++				l.showNumber = false;
++				l.numberInName = pos.left() ? -1 : 1;
++			} else if (l.showNumber && pos.besideName()) {
++				// Not centred: drawn just outside the name so the name doesn't move.
++				l.numberTop = l.nameTop - TEXT / 2 + numH / 2;
++				double nameHalf = nameTextPx * 0.025 / 2 + 0.025; // + the name tag's background edge
++				double gap = 0.05 + c.nameGap * 0.025;
++				l.numberLeft = pos.left() ? -nameHalf - gap - numW : nameHalf + gap;
++				top = Math.max(top, l.numberTop);
++			}
++		} else {
++			// No name tag: start just above the head.
++			top = 0;
++			if (l.showNumber && pos == NumberPos.ABOVE_NAME) {
++				l.numberTop = numH;
++				top = numH;
++			}
++		}
++
++		double centreX = l.heartsCentreX;
++		l.heartsBottom = top + (top > 0 || hasName ? GAP : 0) + c.height;
++
++		if (l.showNumber && pos == NumberPos.ABOVE_HEARTS) {
++			l.numberTop = l.heartsBottom + heartsH + GAP / 2 + numH;
++		} else if (l.showNumber && pos.besideHearts()) {
++			// Level with the bottom row of hearts; follows the hearts' size and spacing.
++			l.numberTop = l.heartsBottom + (rowH + numH) / 2;
++			double gap = 0.06 * Math.max(hs, ns);
++			boolean left = pos.left();
++			if (c.centreWithNumber) {
++				double g = heartsW + gap + numW;
++				if (left) { l.numberLeft = -g / 2; l.heartsCentreX = -g / 2 + numW + gap + heartsW / 2; }
++				else { l.heartsCentreX = -g / 2 + heartsW / 2; l.numberLeft = -g / 2 + heartsW + gap; }
++			} else {
++				l.heartsCentreX = centreX;
++				l.numberLeft = left ? -heartsW / 2 - gap - numW : heartsW / 2 + gap;
++			}
++		}
++		return l;
++	}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/client/healthindicators/JoinedName.java b/src/main/java/org/polyfrost/polyplus/client/healthindicators/JoinedName.java
+new file mode 100644
+index 0000000..5501fe4
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/client/healthindicators/JoinedName.java
+@@ -0,0 +1,58 @@
++package org.polyfrost.polyplus.client.healthindicators;
++
++import net.minecraft.client.Minecraft;
++import net.minecraft.core.registries.BuiltInRegistries;
++import net.minecraft.network.chat.Component;
++import net.minecraft.network.chat.MutableComponent;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.entity.EquipmentSlot;
++import net.minecraft.world.entity.LivingEntity;
++import net.minecraft.world.entity.Mob;
++import net.minecraft.world.entity.player.Player;
++
++/**
++ * Number left/right of the name with Centre on: joined onto the name itself, the way TierTagger does it.
++ * Clients that draw their own name tags (Lunar etc.) build them from the display name, so this shows everywhere,
++ * shares the tag's background, and the whole tag re-centres.
++ */
++public final class JoinedName {
++	private JoinedName() {}
++
++	public static Component apply(Entity entity, Component name) {
++		if (!(entity instanceof LivingEntity le) || name == null) return name;
++		if (!le.level().isClientSide()) return name;
++		LightHealthConfig c = LightHealthConfig.get();
++		if (!c.enabled || c.drawnInOverlay || !c.showNumber || !c.centreWithNumber) return name;
++		if (!shows(le, c)) return name;
++		boolean mob = le instanceof Mob;
++		if (mob && !c.mobNumber) return name;
++		boolean hearts = c.showHearts && (!mob || c.mobHearts);
++		LightHealthConfig.NumberPos pos = c.effectiveNumberPos(hearts);
++		if (!pos.besideName()) return name;
++		return join(name, pos.left(), PredictiveHealth.health(le, le.getHealth()), PredictiveHealth.max(le, le.getMaxHealth()),
++			PredictiveHealth.absorption(le, le.getAbsorptionAmount()));
++	}
++
++	public static Component join(Component name, boolean left, float health, float max, float absorb) {
++		LightHealthConfig c = LightHealthConfig.get();
++		MutableComponent num = Component.literal(LightHealthConfig.format(health, absorb)).withColor(c.numberColor(health, max, absorb));
++		return left
++			? Component.empty().append(num).append(" ").append(name)
++			: Component.empty().append(name).append(" ").append(num);
++	}
++
++	/** Same rules as the hearts: not you, players and allowed mobs, invisible rules. */
++	public static boolean shows(LivingEntity e, LightHealthConfig c) {
++		if (e == Minecraft.getInstance().player || !e.isAlive()) return false;
++		boolean ok = e instanceof Player
++			|| (e instanceof Mob && c.isMobShown(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString()));
++		if (!ok) return false;
++		if (e.isInvisible()) {
++			boolean visible = e.isCurrentlyGlowing()
++				|| !e.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || !e.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
++				|| !e.getItemBySlot(EquipmentSlot.LEGS).isEmpty() || !e.getItemBySlot(EquipmentSlot.FEET).isEmpty();
++			return c.showInvisible && visible;
++		}
++		return true;
++	}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/client/healthindicators/LightHealthConfig.java b/src/main/java/org/polyfrost/polyplus/client/healthindicators/LightHealthConfig.java
+new file mode 100644
+index 0000000..a2dd73b
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/client/healthindicators/LightHealthConfig.java
+@@ -0,0 +1,163 @@
++package org.polyfrost.polyplus.client.healthindicators;
++
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * All settings for Popper's Health Indicators, as the renderer reads them. In Hippo Client these are
++ * filled in from PolyPlusConfig (Hippo Client > Health Indicators) every tick, see HealthIndicators.kt.
++ */
++public final class LightHealthConfig {
++
++	public static final String DEFAULT_GRADIENT = "FF3B30,FF9500,34C759";
++	public static final String DEFAULT_ABSORPTION = "FFD60A";
++
++	// General
++	public boolean enabled = true;
++	public boolean showHearts = true;
++	public boolean showNumber = false;
++	public boolean showInvisible = false;
++	public boolean hideBelowName = false;
++	public boolean exactSelf = false;
++
++	// Hearts
++	public float height = 0.0f;
++	public float scale = 1.0f;
++	public float spacing = 1.0f;
++	public int heartsPerRow = 10;
++	public boolean exactOthers = false;
++	/** When hearts overlap (low spacing), the left heart draws in front of the one to its right. */
++	public boolean leftOnTop = true;
++
++	// Number
++	public enum NumberPos {
++		ABOVE_NAME("Above name"), LEFT_OF_NAME("Left of name"), RIGHT_OF_NAME("Right of name"),
++		ABOVE_HEARTS("Above hearts"), LEFT_OF_HEARTS("Left of hearts"), RIGHT_OF_HEARTS("Right of hearts");
++		public final String label;
++		NumberPos(String l) { label = l; }
++		public boolean besideHearts() { return this == LEFT_OF_HEARTS || this == RIGHT_OF_HEARTS; }
++		public boolean besideName() { return this == LEFT_OF_NAME || this == RIGHT_OF_NAME; }
++		public boolean needsHearts() { return this == ABOVE_HEARTS || besideHearts(); }
++		public boolean left() { return this == LEFT_OF_NAME || this == LEFT_OF_HEARTS; }
++	}
++	public NumberPos numberPos = NumberPos.ABOVE_NAME;
++	/** 0.5 to 2.0, 1.0 = name-tag size. */
++	public float numberScale = 1.0f;
++	/** Number beside the hearts or name: centre the whole group instead of keeping the hearts centred. */
++	public boolean centreWithNumber = true;
++	public boolean numberBackground = true;
++	public boolean numberShadow = true;
++	public boolean gradientNumber = true;
++	public String gradientColors = DEFAULT_GRADIENT;
++	public String absorptionColor = DEFAULT_ABSORPTION;
++
++	/** Extra gap between the name and a number beside it, in name-tag pixels (helps clear client icons). */
++	public float nameGap = 2f;
++
++	/** Predictive health: work out other players' health ourselves instead of trusting the server. */
++	public boolean predictive = false;
++	/** Include natural regeneration (hunger/saturation) in the prediction. */
++	public boolean predictRegen = true;
++	/** Testing: show the server's real health normally and the predicted bar above it. */
++	public boolean predictDual = false;
++
++	// On-screen number
++	public enum HudMode {
++		OFF("Off"), SELF("You"), TARGET("Last hit"), BOTH("You + last hit");
++		public final String label;
++		HudMode(String l) { label = l; }
++	}
++	public HudMode hudMode = HudMode.OFF;
++	/** Top-left of the on-screen number, as a fraction of the screen. */
++	public float hudX = 0.52f;
++	public float hudY = 0.55f;
++	public float hudScale = 1.5f;
++
++	// Mobs
++	public boolean showMobs = true;
++	public boolean mobHearts = true;
++	public boolean mobNumber = true;
++	public Map<String, Boolean> mobOverrides = new HashMap<>();
++
++	/** Hippo Client: drawn in the recording overlay instead of the world this frame */
++	public boolean drawnInOverlay = false;
++
++	private static final LightHealthConfig instance = new LightHealthConfig();
++	private transient int[] stopsCache;
++	private transient String stopsSource;
++
++	public static LightHealthConfig get() {
++		return instance;
++	}
++
++	public void clamp() {
++		scale = Math.max(0.1f, Math.min(1.5f, scale));
++		height = Math.max(-5.0f, Math.min(5.0f, height));
++		spacing = Math.max(0.0f, Math.min(1.5f, spacing));
++		heartsPerRow = Math.max(10, Math.min(50, heartsPerRow));
++		numberScale = Math.max(0.5f, Math.min(2.0f, numberScale));
++		hudScale = Math.max(0.5f, Math.min(4.0f, hudScale));
++		nameGap = Math.max(0f, Math.min(40f, nameGap));
++		hudX = Math.max(0f, Math.min(1f, hudX));
++		hudY = Math.max(0f, Math.min(1f, hudY));
++	}
++
++	public boolean isMobShown(String id) {
++		Boolean o = mobOverrides.get(id);
++		return o != null ? o : showMobs;
++	}
++
++	public int[] gradientStops() {
++		if (!gradientColors.equals(stopsSource)) {
++			List<Integer> list = new ArrayList<>();
++			for (String part : gradientColors.split("[,\\s]+")) {
++				if (list.size() >= 10) break;
++				Integer c = parseHex(part);
++				if (c != null) list.add(c);
++			}
++			if (list.isEmpty()) list.add(0x34C759);
++			stopsCache = list.stream().mapToInt(Integer::intValue).toArray();
++			stopsSource = gradientColors;
++		}
++		return stopsCache;
++	}
++
++	public void setGradientStops(int[] stops) {
++		StringBuilder sb = new StringBuilder();
++		for (int c : stops) {
++			if (sb.length() > 0) sb.append(',');
++			sb.append(String.format("%06X", c & 0xFFFFFF));
++		}
++		gradientColors = sb.toString();
++	}
++
++	public int absorptionRgb() {
++		Integer c = parseHex(absorptionColor);
++		return c != null ? c : 0xFFD60A;
++	}
++
++	public static Integer parseHex(String s) {
++		if (s == null) return null;
++		s = s.trim().replace("#", "");
++		if (!s.matches("[0-9a-fA-F]{6}")) return null;
++		return Integer.parseInt(s, 16);
++	}
++
++	/** The number position actually used: hearts-relative positions fall back to above the name when hearts are off. */
++	public NumberPos effectiveNumberPos(boolean hearts) {
++		return (!hearts && numberPos.needsHearts()) ? NumberPos.ABOVE_NAME : numberPos;
++	}
++
++	public static String format(float health, float absorb) {
++		return String.format("%.2f", health + HeartMath.absorb(absorb));
++	}
++
++	/** Number colour: absorption colour while they have any absorption, otherwise the health gradient. */
++	public int numberColor(float health, float max, float absorb) {
++		if (!gradientNumber) return 0xFFFFFF;
++		if (HeartMath.absorb(absorb) > 0f) return absorptionRgb();
++		return HeartMath.gradient(health / Math.max(1f, max), gradientStops());
++	}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/client/healthindicators/PredictiveHealth.java b/src/main/java/org/polyfrost/polyplus/client/healthindicators/PredictiveHealth.java
+new file mode 100644
+index 0000000..d23706b
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/client/healthindicators/PredictiveHealth.java
+@@ -0,0 +1,486 @@
++package org.polyfrost.polyplus.client.healthindicators;
++
++import net.minecraft.client.Minecraft;
++import net.minecraft.core.Holder;
++import net.minecraft.core.registries.Registries;
++import net.minecraft.network.chat.Component;
++import net.minecraft.resources.ResourceKey;
++import net.minecraft.tags.DamageTypeTags;
++import net.minecraft.world.damagesource.DamageSource;
++import net.minecraft.world.damagesource.DamageTypes;
++import net.minecraft.world.effect.MobEffect;
++import net.minecraft.world.effect.MobEffectInstance;
++import net.minecraft.world.effect.MobEffects;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.entity.EquipmentSlot;
++import net.minecraft.world.entity.LivingEntity;
++import net.minecraft.world.entity.ai.attributes.Attributes;
++import net.minecraft.world.entity.player.Player;
++import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
++import net.minecraft.world.food.FoodProperties;
++import net.minecraft.core.component.DataComponents;
++import net.minecraft.world.item.ItemStack;
++import net.minecraft.world.item.Items;
++import net.minecraft.world.item.alchemy.PotionContents;
++import net.minecraft.world.item.enchantment.Enchantment;
++import net.minecraft.world.item.enchantment.EnchantmentHelper;
++import net.minecraft.world.item.enchantment.Enchantments;
++
++import java.util.HashMap;
++import java.util.Map;
++import java.util.UUID;
++
++/**
++ * Predictive health: instead of trusting the health the server sends, assume every player started with exactly
++ * your health, hunger, saturation, armour, protection and effects (at the last reset), then work out their health
++ * ourselves from the damage they take and how they heal.
++ *
++ * Counted: your melee hits (weapon, Sharpness, attack cooldown, crits, Strength/Weakness, mace smash), your arrows,
++ * fall, fire/lava, cactus/berries, drowning, freezing, starving, poison/wither ticks and lightning.
++ * Other players' hits on them are not counted.
++ * Healing: natural regen from hunger/saturation (can be turned off), Regeneration, golden apples, food, and drinking
++ * healing/regen/absorption potions.
++ */
++public final class PredictiveHealth {
++	private PredictiveHealth() {}
++
++	/** Everything we assume about one player. */
++	public static final class State {
++		String name;
++		float health, max, absorption;
++		int food;
++		float saturation, exhaustion;
++		int foodTimer;
++		float armor, toughness;
++		int epfAll, epfFire, epfBlast, epfProjectile, epfFall;
++		int regenAmp = -1, regenTicks, resistAmp = -1, resistTicks, fireResTicks, absorbTicks;
++		// Hit cooldown, like the server's: a stronger hit during it only deals the difference.
++		long lastHurtTick = -100;
++		float lastHurtAmount;
++		// Movement watching (for fall damage and hunger).
++		double peakY = Double.NaN, lastX, lastY, lastZ;
++		boolean wasOnGround = true, seen;
++		// Eating / drinking.
++		int usingTicks;
++		ItemStack usingItem = ItemStack.EMPTY;
++		boolean dead;
++	}
++
++	private static final Map<UUID, State> STATES = new HashMap<>();
++	private static State template;
++	private static long tick;
++
++	// Your most recent melee hit, worked out when you swing.
++	private static int pendingTarget = -1;
++	private static float pendingDamage;
++	private static long pendingTick;
++
++	// Unloaded-target warning.
++	private static UUID lastTarget;
++	private static String lastTargetName;
++	private static boolean warnedUnloaded;
++	public static boolean targetUnloaded;
++
++	public static String lastTargetName() { return lastTargetName; }
++
++	public static boolean active() {
++		LightHealthConfig c = LightHealthConfig.get();
++		return c.enabled && c.predictive;
++	}
++
++	// ---------------------------------------------------------------- reset
++
++	/** Everyone loaded now assumes your exact health, hunger, armour and effects. */
++	public static void reset() {
++		Minecraft mc = Minecraft.getInstance();
++		STATES.clear();
++		template = null;
++		if (mc.player == null || mc.level == null) return;
++		template = snapshot(mc.player);
++		for (Player p : mc.level.players()) {
++			if (p == mc.player) continue;
++			STATES.put(p.getUUID(), copyTemplate(p));
++		}
++		targetUnloaded = false;
++		warnedUnloaded = false;
++	}
++
++	private static State snapshot(Player me) {
++		State s = new State();
++		s.health = me.getHealth();
++		s.max = me.getMaxHealth();
++		s.absorption = me.getAbsorptionAmount();
++		s.food = me.getFoodData().getFoodLevel();
++		s.saturation = me.getFoodData().getSaturationLevel();
++		s.armor = me.getArmorValue();
++		s.toughness = (float) me.getAttributeValue(Attributes.ARMOR_TOUGHNESS);
++		for (EquipmentSlot slot : new EquipmentSlot[] { EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET }) {
++			ItemStack st = me.getItemBySlot(slot);
++			s.epfAll += level(st, Enchantments.PROTECTION);
++			s.epfFire += 2 * level(st, Enchantments.FIRE_PROTECTION);
++			s.epfBlast += 2 * level(st, Enchantments.BLAST_PROTECTION);
++			s.epfProjectile += 2 * level(st, Enchantments.PROJECTILE_PROTECTION);
++			s.epfFall += 3 * level(st, Enchantments.FEATHER_FALLING);
++		}
++		MobEffectInstance e;
++		if ((e = me.getEffect(MobEffects.REGENERATION)) != null) { s.regenAmp = e.getAmplifier(); s.regenTicks = e.getDuration(); }
++		if ((e = me.getEffect(MobEffects.RESISTANCE)) != null) { s.resistAmp = e.getAmplifier(); s.resistTicks = e.getDuration(); }
++		if ((e = me.getEffect(MobEffects.FIRE_RESISTANCE)) != null) s.fireResTicks = e.getDuration();
++		if ((e = me.getEffect(MobEffects.ABSORPTION)) != null) s.absorbTicks = e.getDuration();
++		return s;
++	}
++
++	private static State copyTemplate(Player p) {
++		State t = template, s = new State();
++		s.name = p.getName().getString();
++		s.health = t.health; s.max = t.max; s.absorption = t.absorption;
++		s.food = t.food; s.saturation = t.saturation;
++		s.armor = t.armor; s.toughness = t.toughness;
++		s.epfAll = t.epfAll; s.epfFire = t.epfFire; s.epfBlast = t.epfBlast; s.epfProjectile = t.epfProjectile; s.epfFall = t.epfFall;
++		s.regenAmp = t.regenAmp; s.regenTicks = t.regenTicks; s.resistAmp = t.resistAmp; s.resistTicks = t.resistTicks;
++		s.fireResTicks = t.fireResTicks; s.absorbTicks = t.absorbTicks;
++		return s;
++	}
++
++	private static int level(ItemStack stack, ResourceKey<Enchantment> key) {
++		Minecraft mc = Minecraft.getInstance();
++		if (stack.isEmpty() || mc.level == null) return 0;
++		try {
++			Holder<Enchantment> h = mc.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key);
++			return EnchantmentHelper.getItemEnchantmentLevel(h, stack);
++		} catch (Exception ex) {
++			return 0;
++		}
++	}
++
++	// ---------------------------------------------------------------- reading
++
++	/** The health to show for this entity (predicted for other players when on). */
++	public static float health(LivingEntity e, float real) {
++		State s = state(e);
++		return s != null ? s.health : real;
++	}
++
++	public static float absorption(LivingEntity e, float real) {
++		State s = state(e);
++		return s != null ? s.absorption : real;
++	}
++
++	public static float max(LivingEntity e, float real) {
++		State s = state(e);
++		return s != null ? s.max : real;
++	}
++
++	private static State state(LivingEntity e) {
++		if (!active() || !(e instanceof Player) || e == Minecraft.getInstance().player) return null;
++		return getOrCreate((Player) e);
++	}
++
++	private static State getOrCreate(Player p) {
++		State s = STATES.get(p.getUUID());
++		if (s == null) {
++			Minecraft mc = Minecraft.getInstance();
++			if (template == null && mc.player != null) template = snapshot(mc.player);
++			if (template == null) return null;
++			// Someone who loads in after the reset: assume they match you as of the reset.
++			s = copyTemplate(p);
++			STATES.put(p.getUUID(), s);
++		}
++		return s;
++	}
++
++	// ---------------------------------------------------------------- your hits
++
++	/** Called when you swing at something: work out the damage now, before the swing resets your cooldown. */
++	public static void onAttack(Player me, Entity target) {
++		if (!(target instanceof Player tp)) return;
++		lastTarget = tp.getUUID();
++		lastTargetName = tp.getName().getString();
++		targetUnloaded = false;
++		warnedUnloaded = false;
++		if (!active()) return;
++
++		float scale = me.getAttackStrengthScale(0.5f);
++		float base = (float) me.getAttributeValue(Attributes.ATTACK_DAMAGE);
++		ItemStack weapon = me.getMainHandItem();
++		float ench = level(weapon, Enchantments.SHARPNESS) > 0 ? 0.5f * level(weapon, Enchantments.SHARPNESS) + 0.5f : 0f;
++
++		float dmg = base * (0.2f + scale * scale * 0.8f);
++		ench *= scale;
++		boolean crit = scale > 0.9f && me.fallDistance > 0 && !me.onGround() && !me.onClimbable() && !me.isInWater()
++			&& !me.hasEffect(MobEffects.BLINDNESS) && !me.isPassenger() && !me.isSprinting();
++		if (crit) dmg *= 1.5f;
++		dmg += ench;
++
++		// Mace smash: extra damage from how far you've fallen.
++		if (weapon.is(Items.MACE) && me.fallDistance > 1.5) {
++			double f = me.fallDistance;
++			double bonus = f <= 3 ? 4 * f : f <= 8 ? 12 + 2 * (f - 3) : 22 + (f - 8);
++			bonus += 0.5 * level(weapon, Enchantments.DENSITY) * f;
++			dmg += (float) bonus;
++		}
++		pendingTarget = tp.getId();
++		pendingDamage = dmg;
++		pendingTick = tick;
++	}
++
++	// ---------------------------------------------------------------- damage events
++
++	/** The server tells every nearby client when an entity takes damage, and what kind. */
++	public static void onDamageEvent(LivingEntity e, DamageSource source) {
++		if (!active() || !(e instanceof Player p) || p == Minecraft.getInstance().player) return;
++		State s = getOrCreate(p);
++		if (s == null || s.dead) return;
++		Minecraft mc = Minecraft.getInstance();
++		Entity cause = source.getEntity();
++		boolean mine = cause != null && cause == mc.player;
++
++		float raw;
++		if (source.is(DamageTypes.PLAYER_ATTACK) || source.is(DamageTypes.MACE_SMASH)) {
++			if (!mine || pendingTarget != p.getId() || tick - pendingTick > 20) return; // someone else's hit
++			raw = pendingDamage;
++			pendingTarget = -1;
++		} else if (source.is(DamageTypeTags.IS_PROJECTILE)) {
++			if (!mine) return; // someone else's arrow
++			raw = projectile(source.getDirectEntity());
++		} else if (source.is(DamageTypeTags.IS_FALL)) {
++			raw = fall(s, p);
++		} else if (source.is(DamageTypes.LAVA)) {
++			raw = 4f;
++		} else if (source.is(DamageTypes.LIGHTNING_BOLT)) {
++			raw = 5f;
++		} else if (source.is(DamageTypes.DROWN)) {
++			raw = 2f;
++		} else if (source.is(DamageTypes.IN_FIRE) || source.is(DamageTypes.ON_FIRE) || source.is(DamageTypes.CAMPFIRE)
++			|| source.is(DamageTypes.HOT_FLOOR) || source.is(DamageTypes.CACTUS) || source.is(DamageTypes.SWEET_BERRY_BUSH)
++			|| source.is(DamageTypes.FREEZE) || source.is(DamageTypes.STARVE) || source.is(DamageTypes.MAGIC)
++			|| source.is(DamageTypes.WITHER)) {
++			raw = 1f;
++		} else {
++			return; // other players, mobs, explosions and anything else we can't work out
++		}
++		applyDamage(s, raw, source);
++	}
++
++	private static float projectile(Entity direct) {
++		if (!(direct instanceof AbstractArrow arrow)) return 0f;
++		double speed = arrow.getDeltaMovement().length();
++		// Base arrow damage is 2, plus Power from your bow (the server doesn't send the arrow's own value).
++		double base = 2.0;
++		Player me = Minecraft.getInstance().player;
++		if (me != null) {
++			int power = Math.max(level(me.getMainHandItem(), Enchantments.POWER), level(me.getOffhandItem(), Enchantments.POWER));
++			if (power > 0) base += 0.5 * power + 0.5;
++		}
++		float dmg = (float) Math.ceil(Math.max(0, Math.min(speed * base, Integer.MAX_VALUE)));
++		if (arrow.isCritArrow()) dmg += dmg / 4f + 1f; // average of the random crit bonus
++		return dmg;
++	}
++
++	private static float fall(State s, Player p) {
++		if (Double.isNaN(s.peakY)) return 0f;
++		double dist = s.peakY - p.getY();
++		s.peakY = p.getY();
++		return (float) Math.max(0, Math.ceil(dist - 3.0));
++	}
++
++	private static void applyDamage(State s, float raw, DamageSource source) {
++		float dmg = raw;
++		if (dmg <= 0) return;
++		boolean fire = source.is(DamageTypeTags.IS_FIRE);
++		if (fire && s.fireResTicks > 0) return;
++
++		// Armour
++		if (!source.is(DamageTypeTags.BYPASSES_ARMOR)) {
++			float f = 2f + s.toughness / 4f;
++			float eff = Math.max(s.armor * 0.2f, Math.min(20f, s.armor - dmg / f));
++			dmg *= 1f - eff / 25f;
++		}
++		// Resistance
++		if (s.resistAmp >= 0 && s.resistTicks > 0 && !source.is(DamageTypeTags.BYPASSES_RESISTANCE)) {
++			dmg *= Math.max(0f, 25f - (s.resistAmp + 1) * 5f) / 25f;
++		}
++		// Protection enchantments
++		if (!source.is(DamageTypeTags.BYPASSES_ENCHANTMENTS)) {
++			int epf = s.epfAll;
++			if (fire) epf += s.epfFire;
++			if (source.is(DamageTypeTags.IS_EXPLOSION)) epf += s.epfBlast;
++			if (source.is(DamageTypeTags.IS_PROJECTILE)) epf += s.epfProjectile;
++			if (source.is(DamageTypeTags.IS_FALL)) epf += s.epfFall;
++			epf = Math.min(20, epf);
++			dmg *= 1f - epf / 25f;
++		}
++		if (dmg <= 0) return;
++
++		// Hit cooldown: within 10 ticks of the last hit, only a stronger hit counts, and only the difference.
++		if (tick - s.lastHurtTick < 10) {
++			if (dmg <= s.lastHurtAmount) return;
++			float extra = dmg - s.lastHurtAmount;
++			s.lastHurtAmount = dmg;
++			dmg = extra;
++		} else {
++			s.lastHurtTick = tick;
++			s.lastHurtAmount = dmg;
++		}
++
++		float fromAbsorb = Math.min(s.absorption, dmg);
++		s.absorption -= fromAbsorb;
++		s.health = Math.max(0f, s.health - (dmg - fromAbsorb));
++		s.exhaustion += 0.1f;
++		if (s.health <= 0f) s.dead = true;
++	}
++
++	// ---------------------------------------------------------------- every tick
++
++	public static void tick(Minecraft mc) {
++		tick++;
++		if (mc.level == null || mc.player == null) {
++			STATES.clear();
++			template = null;
++			return;
++		}
++		if (!active()) return;
++		LightHealthConfig c = LightHealthConfig.get();
++
++		Map<UUID, Player> loaded = new HashMap<>();
++		for (Player p : mc.level.players()) if (p != mc.player) loaded.put(p.getUUID(), p);
++
++		for (Map.Entry<UUID, State> en : STATES.entrySet()) {
++			State s = en.getValue();
++			Player p = loaded.get(en.getKey());
++			if (p != null) watch(s, p);
++			if (s.dead) {
++				// Back alive (respawned): assume they match you again.
++				if (p != null && p.isAlive() && template != null) en.setValue(copyTemplate(p));
++				continue;
++			}
++			effects(s);
++			if (c.predictRegen) hunger(s);
++		}
++
++		// Warn if the last player you hit is no longer loaded.
++		if (lastTarget != null) {
++			boolean present = loaded.containsKey(lastTarget);
++			targetUnloaded = !present;
++			if (!present && !warnedUnloaded) {
++				warnedUnloaded = true;
++				mc.player.displayClientMessage(Component.literal("\u26A0 " + lastTargetName
++					+ " unloaded - their predicted health can't see damage until they're back"), true);
++			}
++			if (present) warnedUnloaded = false;
++		}
++	}
++
++	private static void watch(State s, Player p) {
++		double x = p.getX(), y = p.getY(), z = p.getZ();
++		if (!s.seen) { s.lastX = x; s.lastY = y; s.lastZ = z; s.seen = true; s.peakY = y; }
++		boolean ground = p.onGround();
++		// Highest point since leaving the ground, for fall damage.
++		if (ground) {
++			if (s.wasOnGround) s.peakY = y;
++		} else {
++			if (s.wasOnGround && y > s.lastY && LightHealthConfig.get().predictRegen) {
++				s.exhaustion += p.isSprinting() ? 0.2f : 0.05f; // jump
++			}
++			s.peakY = Double.isNaN(s.peakY) ? y : Math.max(s.peakY, y);
++		}
++		if (p.isInWater() || p.onClimbable()) s.peakY = y;
++		// Sprinting costs hunger by distance.
++		if (p.isSprinting()) {
++			double dx = x - s.lastX, dz = z - s.lastZ;
++			s.exhaustion += 0.1f * (float) Math.sqrt(dx * dx + dz * dz);
++		}
++		s.wasOnGround = ground;
++		s.lastX = x; s.lastY = y; s.lastZ = z;
++
++		// Eating and drinking: count how long they've been using a food or potion.
++		if (p.isUsingItem()) {
++			ItemStack use = p.getUseItem();
++			if (!ItemStack.isSameItem(use, s.usingItem)) { s.usingItem = use.copy(); s.usingTicks = 0; }
++			s.usingTicks++;
++		} else if (!s.usingItem.isEmpty()) {
++			int need = s.usingItem.getUseDuration(p);
++			if (need > 0 && s.usingTicks >= need - 2) consumed(s, s.usingItem);
++			s.usingItem = ItemStack.EMPTY;
++			s.usingTicks = 0;
++		}
++	}
++
++	private static void consumed(State s, ItemStack stack) {
++		FoodProperties food = stack.get(DataComponents.FOOD);
++		if (food != null) {
++			s.food = Math.min(20, s.food + food.nutrition());
++			s.saturation = Math.min(s.food, s.saturation + food.saturation());
++		}
++		if (stack.is(Items.GOLDEN_APPLE)) {
++			regen(s, 1, 100);
++			absorb(s, 4f, 2400);
++		} else if (stack.is(Items.ENCHANTED_GOLDEN_APPLE)) {
++			regen(s, 1, 400);
++			absorb(s, 16f, 2400);
++			s.resistAmp = Math.max(s.resistAmp, 0); s.resistTicks = Math.max(s.resistTicks, 6000);
++			s.fireResTicks = Math.max(s.fireResTicks, 6000);
++		}
++		PotionContents potion = stack.get(DataComponents.POTION_CONTENTS);
++		if (potion != null) {
++			for (MobEffectInstance e : potion.getAllEffects()) {
++				Holder<MobEffect> t = e.getEffect();
++				if (t.value() == MobEffects.INSTANT_HEALTH.value()) heal(s, 4 << e.getAmplifier());
++				else if (t.value() == MobEffects.REGENERATION.value()) regen(s, e.getAmplifier(), e.getDuration());
++				else if (t.value() == MobEffects.ABSORPTION.value()) absorb(s, 4f * (e.getAmplifier() + 1), e.getDuration());
++				else if (t.value() == MobEffects.RESISTANCE.value()) { s.resistAmp = Math.max(s.resistAmp, e.getAmplifier()); s.resistTicks = Math.max(s.resistTicks, e.getDuration()); }
++				else if (t.value() == MobEffects.FIRE_RESISTANCE.value()) s.fireResTicks = Math.max(s.fireResTicks, e.getDuration());
++			}
++		}
++	}
++
++	private static void regen(State s, int amp, int ticks) {
++		if (amp > s.regenAmp || ticks > s.regenTicks) { s.regenAmp = Math.max(s.regenAmp, amp); s.regenTicks = Math.max(s.regenTicks, ticks); }
++	}
++
++	private static void absorb(State s, float amount, int ticks) {
++		s.absorption = Math.max(s.absorption, amount);
++		s.absorbTicks = Math.max(s.absorbTicks, ticks);
++	}
++
++	private static void heal(State s, float amount) {
++		s.health = Math.min(s.max, s.health + amount);
++	}
++
++	private static void effects(State s) {
++		if (s.regenTicks > 0) {
++			int interval = Math.max(1, 50 >> Math.max(0, s.regenAmp));
++			if (s.regenTicks % interval == 0) heal(s, 1f);
++			if (--s.regenTicks <= 0) s.regenAmp = -1;
++		}
++		if (s.resistTicks > 0 && --s.resistTicks <= 0) s.resistAmp = -1;
++		if (s.fireResTicks > 0) s.fireResTicks--;
++		if (s.absorbTicks > 0 && --s.absorbTicks <= 0) s.absorption = 0f;
++	}
++
++	/** Vanilla hunger and natural regeneration, tick by tick. */
++	private static void hunger(State s) {
++		if (s.exhaustion > 4f) {
++			s.exhaustion -= 4f;
++			if (s.saturation > 0f) s.saturation = Math.max(s.saturation - 1f, 0f);
++			else s.food = Math.max(s.food - 1, 0);
++		}
++		boolean hurt = s.health > 0f && s.health < s.max;
++		if (s.saturation > 0f && hurt && s.food >= 20) {
++			if (++s.foodTimer >= 10) {
++				float f = Math.min(s.saturation, 6f);
++				heal(s, f / 6f);
++				s.exhaustion += f;
++				s.foodTimer = 0;
++			}
++		} else if (s.food >= 18 && hurt) {
++			if (++s.foodTimer >= 80) {
++				heal(s, 1f);
++				s.exhaustion += 6f;
++				s.foodTimer = 0;
++			}
++		} else {
++			s.foodTimer = 0;
++		}
++	}
++}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/MixinFriendProxyConnection.java b/src/main/java/org/polyfrost/polyplus/mixin/client/MixinFriendProxyConnection.java
 new file mode 100644
 index 0000000..e00a4f8
@@ -515,6 +1554,415 @@ index 824bd50..bccc38c 100644
          original.call(collector, model, state, pose, type, light, overlay, outline, crumbling);
      *///?}
      //? if >= 1.21.11 {
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthDamageEvent.java b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthDamageEvent.java
+new file mode 100644
+index 0000000..6451e71
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthDamageEvent.java
+@@ -0,0 +1,18 @@
++package org.polyfrost.polyplus.mixin.client.healthindicators;
++
++import org.polyfrost.polyplus.client.healthindicators.PredictiveHealth;
++import net.minecraft.world.damagesource.DamageSource;
++import net.minecraft.world.entity.LivingEntity;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++
++/** The server tells nearby clients whenever an entity is hurt, with the kind of damage. Predictive health uses it. */
++@Mixin(LivingEntity.class)
++public abstract class MixinHealthDamageEvent {
++	@Inject(method = "handleDamageEvent", at = @At("HEAD"))
++	private void lighthealth$damage(DamageSource source, CallbackInfo ci) {
++		PredictiveHealth.onDamageEvent((LivingEntity) (Object) this, source);
++	}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthEntityName.java b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthEntityName.java
+new file mode 100644
+index 0000000..6653462
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthEntityName.java
+@@ -0,0 +1,20 @@
++package org.polyfrost.polyplus.mixin.client.healthindicators;
++
++import org.polyfrost.polyplus.client.healthindicators.JoinedName;
++import net.minecraft.network.chat.Component;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.entity.player.Player;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
++
++/** Same for named mobs. */
++@Mixin(Entity.class)
++public abstract class MixinHealthEntityName {
++	@Inject(method = "getDisplayName", at = @At("RETURN"), cancellable = true)
++	private void lighthealth$join(CallbackInfoReturnable<Component> cir) {
++		if ((Object) this instanceof Player) return;
++		cir.setReturnValue(JoinedName.apply((Entity) (Object) this, cir.getReturnValue()));
++	}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthHideScore.java b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthHideScore.java
+new file mode 100644
+index 0000000..bcee478
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthHideScore.java
+@@ -0,0 +1,21 @@
++package org.polyfrost.polyplus.mixin.client.healthindicators;
++
++import org.polyfrost.polyplus.client.healthindicators.LightHealthConfig;
++import net.minecraft.client.renderer.entity.player.AvatarRenderer;
++import net.minecraft.client.renderer.entity.state.AvatarRenderState;
++import net.minecraft.world.entity.Avatar;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++
++/** Clears the scoreboard "below name" text if asked. */
++@Mixin(AvatarRenderer.class)
++public abstract class MixinHealthHideScore {
++	@Inject(method = "extractRenderState(Lnet/minecraft/world/entity/Avatar;Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;F)V", at = @At("TAIL"))
++	private void lighthealth$hideScore(Avatar avatar, AvatarRenderState state, float partialTick, CallbackInfo ci) {
++		if (LightHealthConfig.get().hideBelowName) {
++			state.scoreText = null;
++		}
++	}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthOwnHearts.java b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthOwnHearts.java
+new file mode 100644
+index 0000000..d22379e
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthOwnHearts.java
+@@ -0,0 +1,26 @@
++package org.polyfrost.polyplus.mixin.client.healthindicators;
++
++import org.polyfrost.polyplus.client.healthindicators.HeartDrawer;
++import org.polyfrost.polyplus.client.healthindicators.LightHealthConfig;
++import net.minecraft.client.gui.Gui;
++import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.world.effect.MobEffects;
++import net.minecraft.world.entity.player.Player;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++
++/** Exact-health fill on your own health bar. Falls back to vanilla for poison, wither and freezing. */
++@Mixin(Gui.class)
++public abstract class MixinHealthOwnHearts {
++	@Inject(method = "renderHearts", at = @At("HEAD"), cancellable = true)
++	private void lighthealth$ownHearts(GuiGraphics g, Player player, int x, int y, int rowHeight, int regenIndex,
++			float maxHealth, int lastHealth, int health, int absorption, boolean blinking, CallbackInfo ci) {
++		if (!LightHealthConfig.get().exactSelf) return;
++		if (player.hasEffect(MobEffects.POISON) || player.hasEffect(MobEffects.WITHER) || player.isFullyFrozen()) return;
++		boolean hardcore = player.level().getLevelData().isHardcore();
++		HeartDrawer.drawHud(g, x, y, rowHeight, player.getHealth(), maxHealth, player.getAbsorptionAmount(), hardcore);
++		ci.cancel();
++	}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthPlayerName.java b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthPlayerName.java
+new file mode 100644
+index 0000000..a1c0db3
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthPlayerName.java
+@@ -0,0 +1,19 @@
++package org.polyfrost.polyplus.mixin.client.healthindicators;
++
++import org.polyfrost.polyplus.client.healthindicators.JoinedName;
++import net.minecraft.network.chat.Component;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.entity.player.Player;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
++
++/** Joins the health number onto players' display names (like TierTagger), so it's part of the name tag everywhere. */
++@Mixin(Player.class)
++public abstract class MixinHealthPlayerName {
++	@Inject(method = "getDisplayName", at = @At("RETURN"), cancellable = true)
++	private void lighthealth$join(CallbackInfoReturnable<Component> cir) {
++		cir.setReturnValue(JoinedName.apply((Entity) (Object) this, cir.getReturnValue()));
++	}
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthRenderState.java b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthRenderState.java
+new file mode 100644
+index 0000000..edace1e
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthRenderState.java
+@@ -0,0 +1,38 @@
++package org.polyfrost.polyplus.mixin.client.healthindicators;
++
++import org.polyfrost.polyplus.client.healthindicators.HealthHolder;
++import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.Unique;
++
++@Mixin(LivingEntityRenderState.class)
++public class MixinHealthRenderState implements HealthHolder {
++	@Unique private float lighthealth$health;
++	@Unique private float lighthealth$maxHealth;
++	@Unique private float lighthealth$absorption;
++	@Unique private boolean lighthealth$show;
++	@Unique private boolean lighthealth$mob;
++	@Unique private int lighthealth$id = -1;
++	@Unique private final float[] lighthealth$real = new float[3];
++
++	@Override
++	public void lighthealth$set(float health, float maxHealth, float absorption, boolean show, boolean mob) {
++		this.lighthealth$mob = mob;
++		this.lighthealth$health = health;
++		this.lighthealth$maxHealth = maxHealth;
++		this.lighthealth$absorption = absorption;
++		this.lighthealth$show = show;
++	}
++
++	@Override public float lighthealth$health() { return lighthealth$health; }
++	@Override public float lighthealth$maxHealth() { return lighthealth$maxHealth; }
++	@Override public float lighthealth$absorption() { return lighthealth$absorption; }
++	@Override public boolean lighthealth$show() { return lighthealth$show; }
++	@Override public boolean lighthealth$mob() { return lighthealth$mob; }
++	@Override public void lighthealth$setId(int id) { this.lighthealth$id = id; }
++	@Override public int lighthealth$id() { return lighthealth$id; }
++	@Override public void lighthealth$setReal(float health, float max, float absorption) {
++		lighthealth$real[0] = health; lighthealth$real[1] = max; lighthealth$real[2] = absorption;
++	}
++	@Override public float[] lighthealth$real() { return lighthealth$real; }
++}
+diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthRenderer.java b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthRenderer.java
+new file mode 100644
+index 0000000..01a035c
+--- /dev/null
++++ b/src/main/java/org/polyfrost/polyplus/mixin/client/healthindicators/MixinHealthRenderer.java
+@@ -0,0 +1,225 @@
++package org.polyfrost.polyplus.mixin.client.healthindicators;
++
++import org.polyfrost.polyplus.client.healthindicators.HealthHolder;
++import org.polyfrost.polyplus.client.healthindicators.HeartMath;
++import org.polyfrost.polyplus.client.healthindicators.IndicatorLayout;
++import org.polyfrost.polyplus.client.healthindicators.LightHealthConfig;
++import org.polyfrost.polyplus.client.healthindicators.PredictiveHealth;
++import com.mojang.blaze3d.vertex.PoseStack;
++import com.mojang.blaze3d.vertex.VertexConsumer;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.gui.Font;
++import net.minecraft.client.renderer.SubmitNodeCollector;
++import net.minecraft.client.renderer.entity.LivingEntityRenderer;
++import net.minecraft.client.renderer.entity.state.AvatarRenderState;
++import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
++import net.minecraft.client.renderer.rendertype.RenderTypes;
++import net.minecraft.client.renderer.state.CameraRenderState;
++import net.minecraft.core.registries.BuiltInRegistries;
++import net.minecraft.network.chat.Component;
++import net.minecraft.resources.Identifier;
++import net.minecraft.world.entity.EquipmentSlot;
++import net.minecraft.world.entity.LivingEntity;
++import net.minecraft.world.entity.Mob;
++import net.minecraft.world.entity.player.Player;
++import net.minecraft.world.phys.Vec3;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++
++@Mixin(LivingEntityRenderer.class)
++public abstract class MixinHealthRenderer {
++	private static final Identifier HEART_CONTAINER = Identifier.withDefaultNamespace("textures/gui/sprites/hud/heart/container.png");
++	private static final Identifier HEART_FULL = Identifier.withDefaultNamespace("textures/gui/sprites/hud/heart/full.png");
++	private static final Identifier HEART_HALF = Identifier.withDefaultNamespace("textures/gui/sprites/hud/heart/half.png");
++	private static final Identifier HEART_ABSORB_FULL = Identifier.withDefaultNamespace("textures/gui/sprites/hud/heart/absorbing_full.png");
++	private static final Identifier HEART_ABSORB_HALF = Identifier.withDefaultNamespace("textures/gui/sprites/hud/heart/absorbing_half.png");
++
++	private static final int HEARTS_PER_ROW = 10;
++	private static final int FULL_BRIGHT = 0xF000F0;
++
++	@Inject(method = "extractRenderState(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V", at = @At("TAIL"))
++	private void lighthealth$extract(LivingEntity entity, LivingEntityRenderState state, float partialTick, CallbackInfo ci) {
++		LightHealthConfig cfg = LightHealthConfig.get();
++		boolean show = cfg.enabled
++			&& !cfg.drawnInOverlay
++			&& entity != Minecraft.getInstance().player
++			&& entity.isAlive()
++			&& (entity instanceof Player
++				|| (entity instanceof Mob && cfg.isMobShown(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString())));
++		if (show && entity.isInvisible()) {
++			// Fully invisible: never. Invisible but glowing or wearing armour: only with invisible = true.
++			show = cfg.showInvisible && (entity.isCurrentlyGlowing() || lighthealth$wearsArmor(entity));
++		}
++		((HealthHolder) state).lighthealth$set(
++			PredictiveHealth.health(entity, entity.getHealth()),
++			PredictiveHealth.max(entity, entity.getMaxHealth()),
++			PredictiveHealth.absorption(entity, entity.getAbsorptionAmount()), show,
++			entity instanceof Mob);
++		((HealthHolder) state).lighthealth$setId(entity.getId());
++		((HealthHolder) state).lighthealth$setReal(entity.getHealth(), entity.getMaxHealth(), entity.getAbsorptionAmount());
++	}
++
++	private static boolean lighthealth$wearsArmor(LivingEntity entity) {
++		return !entity.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
++			|| !entity.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
++			|| !entity.getItemBySlot(EquipmentSlot.LEGS).isEmpty()
++			|| !entity.getItemBySlot(EquipmentSlot.FEET).isEmpty();
++	}
++
++	@Inject(method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/CameraRenderState;)V", at = @At("TAIL"))
++	private void lighthealth$submit(LivingEntityRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera, CallbackInfo ci) {
++		HealthHolder h = (HealthHolder) state;
++		LightHealthConfig cfg = LightHealthConfig.get();
++		if (!h.lighthealth$show()) return;
++		boolean mob = h.lighthealth$mob();
++		boolean hearts = cfg.showHearts && (!mob || cfg.mobHearts);
++		boolean number = cfg.showNumber && (!mob || cfg.mobNumber);
++		if (!hearts && !number) return;
++
++		float health = h.lighthealth$health();
++		float max = Math.max(1f, h.lighthealth$maxHealth());
++		float absorb = HeartMath.absorb(h.lighthealth$absorption());
++		// Dual bar (testing): the normal indicator shows the server's real health, with the prediction above it.
++		boolean dual = cfg.predictDual && PredictiveHealth.active() && !mob;
++		float pHealth = health, pMax = max, pAbsorb = absorb;
++		if (dual) {
++			float[] r = h.lighthealth$real();
++			health = r[0]; max = Math.max(1f, r[1]); absorb = HeartMath.absorb(r[2]);
++		}
++
++		boolean hasName = state.nameTag != null && state.nameTagAttachment != null;
++		boolean hasScore = hasName && state instanceof AvatarRenderState avatar && avatar.scoreText != null;
++
++		Font font = Minecraft.getInstance().font;
++		Component text = Component.literal(LightHealthConfig.format(health, absorb));
++		int total = HeartMath.slots(max, absorb);
++		int nameW = hasName ? font.width(state.nameTag) : 0;
++		IndicatorLayout l = IndicatorLayout.compute(cfg, hearts, number, hasName, hasScore, font.width(text), nameW, total);
++
++		// Anchor: where vanilla draws the name from, or just above the head when there's no name tag.
++		// Invisible players' heads poke out of the hitbox, so lift a bit more there.
++		double anchorY = hasName ? state.nameTagAttachment.y + 0.5
++			: state.boundingBoxHeight + 0.15 + (state.isInvisible ? 0.15 : 0.0);
++
++		if (l.showNumber) {
++			float ns = cfg.numberScale;
++			poseStack.pushPose();
++			poseStack.translate(0.0, anchorY + l.numberTop, 0.0);
++			poseStack.mulPose(camera.orientation);
++			poseStack.scale(0.025f * ns, -0.025f * ns, 0.025f * ns);
++			float x = (float) (l.numberLeft / (0.025 * ns));
++			lighthealth$number(state, poseStack, collector, cfg, text, x, health, max, absorb);
++			poseStack.popPose();
++		}
++
++		if (dual) {
++			// Predicted hearts (with a ~number) sit just above everything else.
++			double topOfStack = Math.max(l.nameTop, l.showNumber ? l.numberTop : 0);
++			if (l.showHearts) {
++				int rows = Math.max(1, (total + cfg.heartsPerRow - 1) / cfg.heartsPerRow);
++				topOfStack = Math.max(topOfStack, l.heartsBottom + rows * 10 * 0.025 * cfg.scale);
++			}
++			double predBottom = (hasName || topOfStack > 0 ? topOfStack + 0.08 : 0) + (l.showHearts ? 0 : cfg.height);
++			lighthealth$predicted(poseStack, collector, camera, cfg, state, anchorY + predBottom, pHealth, pMax, pAbsorb);
++		}
++
++		if (l.showHearts) {
++			poseStack.pushPose();
++			poseStack.translate(0.0, anchorY + l.heartsBottom, 0.0);
++			poseStack.mulPose(camera.orientation);
++			poseStack.translate(l.heartsCentreX, 0.0, 0.0);
++			float s = 0.025f * cfg.scale;
++			poseStack.scale(s, -s, s);
++			lighthealth$hearts(poseStack, collector, cfg, health, max, absorb);
++			poseStack.popPose();
++		}
++	}
++
++	private static void lighthealth$hearts(PoseStack poseStack, SubmitNodeCollector collector, LightHealthConfig cfg,
++			float health, float max, float absorb) {
++		int total = HeartMath.slots(max, absorb);
++		if (total <= 0) return;
++		int base = HeartMath.baseSlots(max);
++		int perRowCfg = cfg.heartsPerRow;
++		int perRow = Math.min(total, perRowCfg);
++		float step = 8f * cfg.spacing;
++		float widthPx = (perRow - 1) * step + 9;
++
++		// Each heart gets its own draw order (outline, then fill) so overlapping hearts never fight
++		// over which is in front. That fighting was the flicker. Hearts drawn later end up on top.
++		for (int k = 0; k < total; k++) {
++			int i = cfg.leftOnTop ? total - 1 - k : k;
++			int col = i % perRowCfg;
++			int row = i / perRowCfg;
++			final float x0 = -widthPx / 2.0f + col * step;
++			final float y0 = -(row * 10) - 9;
++			int order = 2 + k * 2;
++
++			// Also nudge each layer slightly toward the camera: same-depth overlaps were what flickered.
++			final float zC = k * 2 * 0.03f, zF = zC + 0.03f;
++			collector.order(order).submitCustomGeometry(poseStack, RenderTypes.text(HEART_CONTAINER), (pose, buf) ->
++				quad(buf, pose, x0, y0, zC, 9f, 1f, 0xFFFFFF));
++
++			float fill = HeartMath.fill(i, health, max, absorb, cfg.exactOthers);
++			if (fill <= 0f) continue;
++			boolean gold = i >= base;
++			Identifier tex = gold ? HEART_ABSORB_FULL : HEART_FULL;
++			if (!cfg.exactOthers && fill == 0.5f) {
++				tex = gold ? HEART_ABSORB_HALF : HEART_HALF;
++				fill = 1f;
++			}
++			final float w = HeartMath.cropPixels(fill);
++			final Identifier texF = tex;
++			collector.order(order + 1).submitCustomGeometry(poseStack, RenderTypes.text(texF), (pose, buf) ->
++				quad(buf, pose, x0, y0, zF, w, w / 9f, 0xFFFFFF));
++		}
++	}
++
++	/** The predicted hearts row for dual-bar mode, with "~12.50" to its right. */
++	private static void lighthealth$predicted(PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera,
++			LightHealthConfig cfg, LivingEntityRenderState state, double y, float health, float max, float absorb) {
++		int total = HeartMath.slots(max, absorb);
++		int perRow = Math.min(total, cfg.heartsPerRow);
++		float widthPx = (perRow - 1) * 8f * cfg.spacing + 9;
++		poseStack.pushPose();
++		poseStack.translate(0.0, y, 0.0);
++		poseStack.mulPose(camera.orientation);
++		float s = 0.025f * cfg.scale;
++		poseStack.scale(s, -s, s);
++		lighthealth$hearts(poseStack, collector, cfg, health, max, absorb);
++		Font font = Minecraft.getInstance().font;
++		Component txt = Component.literal("~" + LightHealthConfig.format(health, absorb));
++		int rgb = cfg.numberColor(health, max, absorb);
++		collector.order(1).submitText(poseStack, widthPx / 2f + 3f, -9f, txt.getVisualOrderText(), true,
++			Font.DisplayMode.NORMAL, FULL_BRIGHT, 0xFF000000 | rgb, 0, 0);
++		poseStack.popPose();
++	}
++
++	/** Drawn the same way vanilla draws name tags: faint through walls, solid when visible, faint only when crouching. */
++	private static void lighthealth$number(LivingEntityRenderState state, PoseStack poseStack, SubmitNodeCollector collector,
++			LightHealthConfig cfg, Component text, float x, float health, float max, float absorb) {
++		int rgb = cfg.numberColor(health, max, absorb);
++		int bg = cfg.numberBackground ? (int) (Minecraft.getInstance().options.getBackgroundOpacity(0.25f) * 255f) << 24 : 0;
++		int faint = 0x20000000 | rgb;
++		int solid = 0xFF000000 | rgb;
++		var seq = text.getVisualOrderText();
++		if (state.isDiscrete) {
++			collector.submitText(poseStack, x, 0f, seq, false, Font.DisplayMode.NORMAL, state.lightCoords, faint, bg, 0);
++		} else {
++			collector.submitText(poseStack, x, 0f, seq, false, Font.DisplayMode.SEE_THROUGH, state.lightCoords, faint, bg, 0);
++			collector.order(1).submitText(poseStack, x, 0f, seq, cfg.numberShadow, Font.DisplayMode.NORMAL, state.lightCoords, solid, 0, 0);
++		}
++	}
++
++	/** Draws a heart quad, cropped to width w (pixels) from the left with u up to uMax. */
++	private static void quad(VertexConsumer b, PoseStack.Pose pose, float x, float y, float z, float w, float uMax, int rgb) {
++		int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, bl = rgb & 255;
++		float hgt = 9f;
++		b.addVertex(pose, x, y + hgt, z).setColor(r, g, bl, 255).setUv(0f, 1f).setLight(FULL_BRIGHT);
++		b.addVertex(pose, x + w, y + hgt, z).setColor(r, g, bl, 255).setUv(uMax, 1f).setLight(FULL_BRIGHT);
++		b.addVertex(pose, x + w, y, z).setColor(r, g, bl, 255).setUv(uMax, 0f).setLight(FULL_BRIGHT);
++		b.addVertex(pose, x, y, z).setColor(r, g, bl, 255).setUv(0f, 0f).setLight(FULL_BRIGHT);
++	}
++}
 diff --git a/src/main/java/org/polyfrost/polyplus/mixin/client/lobby/MixinMinecraft.java b/src/main/java/org/polyfrost/polyplus/mixin/client/lobby/MixinMinecraft.java
 index bd35a2f..9411b6a 100644
 --- a/src/main/java/org/polyfrost/polyplus/mixin/client/lobby/MixinMinecraft.java
@@ -2096,10 +3544,10 @@ index e69b9dc..1b15a6a 100644
      private const val TEXT_H = 8
  
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-index 2f844b9..7fe8a45 100644
+index 2f844b9..d1ce517 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusClient.kt
-@@ -1,354 +1,536 @@
+@@ -1,354 +1,538 @@
 -package org.polyfrost.polyplus.client
 -
 -import org.polyfrost.polyplus.client.lobby.StartupSounds
@@ -2873,6 +4321,8 @@ index 2f844b9..7fe8a45 100644
 +        step("early init SessionsRepository") { SessionsRepository.earlyInitialize() }
 +        step("early init P2PSessionManager") { P2PSessionManager.earlyInitialize() }
 +        step("parties") { Parties.initialize() }
++        step("health indicators") { org.polyfrost.polyplus.client.healthindicators.HealthIndicators.initialize() }
++        step("kb display") { org.polyfrost.polyplus.client.kbdisplay.KbDisplay.initialize() }
 +
 +        //? if >= 1.21.1 || = 1.8.9
 +        step("pets") { PetManager.register() }
@@ -3022,7 +4472,7 @@ index d669db0..a809d03 100644
                      )
                  } else {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
-index 6e29458..46a1c29 100644
+index 6e29458..3652e69 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/PolyPlusConfig.kt
 @@ -7,12 +7,14 @@ import org.polyfrost.oneconfig.api.config.v1.Config
@@ -3240,8 +4690,7 @@ index 6e29458..46a1c29 100644
 +        description = "Copy this into the Hippo box in Waitlist Joiner's settings.",
 +        subcategory = "Connection",
 +        text = "Copy",
-     )
--    var watermarkEnabled = false
++    )
 +    fun copyQueueAlertsKey() = HippoQueueAlerts.copyKey()
 +
 +    @JvmStatic @Include
@@ -3269,7 +4718,8 @@ index 6e29458..46a1c29 100644
 +        description = "How much the game is blurred behind this menu. 0 is no blur.",
 +        min = 0f,
 +        max = 100f,
-+    )
+     )
+-    var watermarkEnabled = false
 +    var menuBlur = 0f
  
      @JvmStatic
@@ -3366,7 +4816,7 @@ index 6e29458..46a1c29 100644
      )
      var wardrobeKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
          if (state) {
-@@ -716,12 +879,86 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
+@@ -716,12 +879,466 @@ object PolyPlusConfig : Config("${PolyPlusConstants.ID}.json", "${PolyPlusConsta
          subcategory = "Keybinds",
          description = "Tap to ping what you're looking at. Hold to choose a ping.",
      )
@@ -3433,23 +4883,403 @@ index 6e29458..46a1c29 100644
 +        true
 +    }
 +
-+    @JvmStatic
-+    @Switch(
-+        title = "Health indicators",
-+        description = "Show a health bar and number above players and mobs. Drawn in the overlay, so they're hidden from recordings while the recording overlay is on. Health bars from other mods can't be moved.",
-+        category = "Recording",
-+        subcategory = "Health indicators",
-+    )
-+    var healthIndicators = false
++    // ---- Health Indicators (Popper's Health Indicators, built in; see healthindicators/) ----
 +
 +    @JvmStatic
 +    @Switch(
-+        title = "Players only",
-+        description = "Only show health indicators above other players.",
-+        category = "Recording",
-+        subcategory = "Health indicators",
++        title = "Health indicators",
++        description = "Show hearts and a health number above players and mobs.",
++        category = "Health Indicators",
++        subcategory = "General",
 +    )
-+    var healthIndicatorsPlayersOnly = false
++    var healthIndicators = true
++
++    @JvmStatic
++    @org.polyfrost.oneconfig.api.config.v1.annotations.Checkbox(
++        title = "Overlay",
++        description = "Draw health indicators in the recording overlay instead of the game, so they stay out of recordings. The overlay shows a bar and number, not hearts.",
++        category = "Health Indicators",
++        subcategory = "General",
++    )
++    var healthIndicatorsOverlay = false
++
++    @JvmStatic
++    @Switch(
++        title = "Hearts",
++        description = "Show hearts above players and mobs.",
++        category = "Health Indicators",
++        subcategory = "General",
++    )
++    var hiShowHearts = true
++
++    @JvmStatic
++    @Switch(
++        title = "Number",
++        description = "Show their health as a number.",
++        category = "Health Indicators",
++        subcategory = "General",
++    )
++    var hiShowNumber = false
++
++    @JvmStatic
++    @Switch(
++        title = "Invisible players",
++        description = "Show indicators for invisible players who are glowing or wearing armour.",
++        category = "Health Indicators",
++        subcategory = "General",
++    )
++    var hiShowInvisible = false
++
++    @JvmStatic
++    @Switch(
++        title = "Hide below-name score",
++        description = "Hide the scoreboard text under players' names.",
++        category = "Health Indicators",
++        subcategory = "General",
++    )
++    var hiHideBelowName = false
++
++    @JvmStatic
++    @Switch(
++        title = "Exact own hearts",
++        description = "Fill your own hearts to your exact health instead of whole and half hearts.",
++        category = "Health Indicators",
++        subcategory = "General",
++    )
++    var hiExactSelf = false
++
++    @JvmStatic
++    @Slider(
++        title = "Height",
++        description = "Moves the hearts up or down.",
++        min = -5f,
++        max = 5f,
++        category = "Health Indicators",
++        subcategory = "Hearts",
++    )
++    var hiHeight = 0f
++
++    @JvmStatic
++    @Slider(
++        title = "Heart size",
++        description = "How big the hearts are.",
++        min = 0.1f,
++        max = 1.5f,
++        category = "Health Indicators",
++        subcategory = "Hearts",
++    )
++    var hiScale = 1f
++
++    @JvmStatic
++    @Slider(
++        title = "Heart spacing",
++        description = "How far apart the hearts are. Lower values overlap them.",
++        min = 0f,
++        max = 1.5f,
++        category = "Health Indicators",
++        subcategory = "Hearts",
++    )
++    var hiSpacing = 1f
++
++    @JvmStatic
++    @Slider(
++        title = "Hearts per row",
++        description = "How many hearts fit in a row before a new row starts.",
++        min = 10f,
++        max = 50f,
++        step = 1f,
++        category = "Health Indicators",
++        subcategory = "Hearts",
++    )
++    var hiHeartsPerRow = 10f
++
++    @JvmStatic
++    @Switch(
++        title = "Exact hearts",
++        description = "Fill other players' hearts to their exact health instead of whole and half hearts.",
++        category = "Health Indicators",
++        subcategory = "Hearts",
++    )
++    var hiExactOthers = false
++
++    @JvmStatic
++    @Switch(
++        title = "Left heart on top",
++        description = "When hearts overlap, the left one is drawn in front.",
++        category = "Health Indicators",
++        subcategory = "Hearts",
++    )
++    var hiLeftOnTop = true
++
++    @JvmStatic
++    @Dropdown(
++        title = "Number position",
++        description = "Where the number sits. Positions next to the hearts fall back to above the name when hearts are off.",
++        options = ["Above name", "Left of name", "Right of name", "Above hearts", "Left of hearts", "Right of hearts"],
++        category = "Health Indicators",
++        subcategory = "Number",
++    )
++    var hiNumberPos = 0
++
++    @JvmStatic
++    @Slider(
++        title = "Number size",
++        description = "1 is name tag size.",
++        min = 0.5f,
++        max = 2f,
++        category = "Health Indicators",
++        subcategory = "Number",
++    )
++    var hiNumberScale = 1f
++
++    @JvmStatic
++    @Switch(
++        title = "Join onto the name",
++        description = "With the number left or right of the name, join it onto the name itself so the whole tag stays centred.",
++        category = "Health Indicators",
++        subcategory = "Number",
++    )
++    var hiCentreWithNumber = true
++
++    @JvmStatic
++    @Switch(
++        title = "Number background",
++        description = "Draw a dark box behind the number.",
++        category = "Health Indicators",
++        subcategory = "Number",
++    )
++    var hiNumberBackground = true
++
++    @JvmStatic
++    @Switch(
++        title = "Number shadow",
++        description = "Draw a shadow under the number.",
++        category = "Health Indicators",
++        subcategory = "Number",
++    )
++    var hiNumberShadow = true
++
++    @JvmStatic
++    @Switch(
++        title = "Colour by health",
++        description = "Colour the number from the gradient below, and in the absorption colour while they have absorption. Off is white.",
++        category = "Health Indicators",
++        subcategory = "Number",
++    )
++    var hiGradientNumber = true
++
++    @JvmStatic
++    @Text(
++        title = "Gradient",
++        description = "Hex colours from low to high health, separated by commas.",
++        category = "Health Indicators",
++        subcategory = "Number",
++    )
++    var hiGradientColors = "FF3B30,FF9500,34C759"
++
++    @JvmStatic
++    @Text(
++        title = "Absorption colour",
++        description = "Hex colour of the number while they have absorption.",
++        category = "Health Indicators",
++        subcategory = "Number",
++    )
++    var hiAbsorptionColor = "FFD60A"
++
++    @JvmStatic
++    @Slider(
++        title = "Gap from name",
++        description = "Extra space between the name and a number beside it.",
++        min = 0f,
++        max = 40f,
++        category = "Health Indicators",
++        subcategory = "Number",
++    )
++    var hiNameGap = 2f
++
++    @JvmStatic
++    @Switch(
++        title = "Predictive health",
++        description = "Work out other players' health yourself from the hits and healing you can see, instead of trusting what the server sends.",
++        category = "Health Indicators",
++        subcategory = "Predictive",
++    )
++    var hiPredictive = false
++
++    @JvmStatic
++    @Switch(
++        title = "Natural regeneration",
++        description = "Include healing from a full hunger bar in the prediction.",
++        category = "Health Indicators",
++        subcategory = "Predictive",
++    )
++    var hiPredictRegen = true
++
++    @JvmStatic
++    @Switch(
++        title = "Dual testing mode",
++        description = "Show the server's health as normal with the predicted hearts above it.",
++        category = "Health Indicators",
++        subcategory = "Predictive",
++    )
++    var hiPredictDual = false
++
++    @Keybind(
++        title = "Reset predictions",
++        description = "Set everyone loaded back to your own health, hunger and armour.",
++        category = "Health Indicators",
++        subcategory = "Predictive",
++    )
++    var hiPredictResetKeybind = OneConfigKeybind(null, null, KeyModifiers.NONE, 0L) { state ->
++        if (state) org.polyfrost.polyplus.client.healthindicators.PredictiveHealth.reset()
++        true
++    }
++
++    @JvmStatic
++    @Dropdown(
++        title = "On-screen number shows",
++        description = "What the Health Number HUD shows. Add it and move it in the HUD editor.",
++        options = ["You", "Last hit", "You + last hit"],
++        category = "Health Indicators",
++        subcategory = "On-screen number",
++    )
++    var hiHudMode = 2
++
++    @JvmStatic
++    @Switch(
++        title = "Mobs",
++        description = "Show indicators above mobs as well as players.",
++        category = "Health Indicators",
++        subcategory = "Mobs",
++    )
++    var hiShowMobs = true
++
++    @JvmStatic
++    @Switch(
++        title = "Mob hearts",
++        description = "Show hearts above mobs.",
++        category = "Health Indicators",
++        subcategory = "Mobs",
++    )
++    var hiMobHearts = true
++
++    @JvmStatic
++    @Switch(
++        title = "Mob number",
++        description = "Show the number above mobs.",
++        category = "Health Indicators",
++        subcategory = "Mobs",
++    )
++    var hiMobNumber = true
++
++    // ---- KB Display (readout only; never changes what is sent to the server) ----
++
++    @JvmStatic
++    @Switch(
++        title = "KB display",
++        description = "Work out the angle between where you aimed on your last hit and the direction to the player you hit. Add the KB Display HUD in the HUD editor to see it.",
++        category = "KB Display",
++        subcategory = "General",
++    )
++    var kbDisplay = false
++
++    @JvmStatic
++    @Switch(
++        title = "Only bonus knockback hits",
++        description = "Only count hits that carry bonus knockback (sprint hits or a Knockback enchant).",
++        category = "KB Display",
++        subcategory = "General",
++    )
++    var kbOnlyBonusHits = true
++
++    @JvmStatic
++    @Slider(
++        title = "Minimum angle",
++        description = "A hit only counts above this many degrees. 0 counts every hit.",
++        min = 0f,
++        max = 180f,
++        step = 1f,
++        category = "KB Display",
++        subcategory = "General",
++    )
++    var kbMinAngle = 35f
++
++    @JvmStatic
++    @Slider(
++        title = "Hide after",
++        description = "Seconds before the readout goes away. 0 keeps the last hit.",
++        min = 0f,
++        max = 30f,
++        step = 1f,
++        category = "KB Display",
++        subcategory = "General",
++    )
++    var kbHideAfter = 0f
++
++    @JvmStatic
++    @Dropdown(
++        title = "Format",
++        description = "How the angle is shown.",
++        options = ["0-180 with arrow", "Under/over 180", "Plain number"],
++        category = "KB Display",
++        subcategory = "Display",
++    )
++    var kbFormat = 0
++
++    @JvmStatic
++    @Switch(
++        title = "Colour by side",
++        description = "Colour hits aimed to the left and right differently.",
++        category = "KB Display",
++        subcategory = "Display",
++    )
++    var kbColourByDirection = true
++
++    @JvmStatic
++    @Text(
++        title = "Left colour",
++        description = "Hex colour for hits aimed left of the player.",
++        category = "KB Display",
++        subcategory = "Display",
++    )
++    var kbLeftColor = "#FF5555"
++
++    @JvmStatic
++    @Text(
++        title = "Right colour",
++        description = "Hex colour for hits aimed right of the player.",
++        category = "KB Display",
++        subcategory = "Display",
++    )
++    var kbRightColor = "#4D8DFF"
++
++    @JvmStatic
++    @Text(
++        title = "Straight colour",
++        description = "Hex colour for straight hits, or every hit with Colour by side off.",
++        category = "KB Display",
++        subcategory = "Display",
++    )
++    var kbNeutralColor = "#FFFFFF"
++
++    @JvmStatic
++    @Switch(
++        title = "Label",
++        description = "Show a label before the angle.",
++        category = "KB Display",
++        subcategory = "Display",
++    )
++    var kbShowLabel = false
++
++    @JvmStatic
++    @Text(
++        title = "Label text",
++        description = "The text before the angle.",
++        category = "KB Display",
++        subcategory = "Display",
++    )
++    var kbLabel = "Angle: "
++
 +
 +    @Dropdown(title = "API URL", description = "The URL used for the Hippo Client API. Only change if you know what you're doing.")
      var apiUrl: BackendUrl = BackendUrl.PRODUCTION
@@ -3802,10 +5632,10 @@ index 0000000..93dbc20
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..a084fbf
+index 0000000..1d4c8cb
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
-@@ -0,0 +1,345 @@
+@@ -0,0 +1,381 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -3847,7 +5677,8 @@ index 0000000..a084fbf
 +    /** Hippo no longer ships its own backgrounds; the panorama is the default */
 +    val BUILTINS = emptyList<Builtin>()
 +
-+    class Mine(val id: String, val title: String, val file: File)
++    /** [converting]: still being turned into frames; [file] is then the original you picked */
++    class Mine(val id: String, val title: String, val file: File, val converting: Boolean = false)
 +
 +    private val root: File by lazy { FabricLoader.getInstance().configDir.resolve("hippo/backgrounds").toFile() }
 +    private val cacheDir get() = File(root, "cache")
@@ -3864,14 +5695,12 @@ index 0000000..a084fbf
 +    var status by mutableStateOf<String?>(null)
 +        private set
 +
-+    /** How far an import has got (0..1), for the picker's progress bar; null when nothing is importing */
-+    var importProgress by mutableStateOf<Float?>(null)
-+        private set
++    /** Backgrounds being turned into frames (by id), and how far each has got (0..1), for their cards */
++    val conversion = mutableStateMapOf<String, Float>()
++    private val converting = ConcurrentHashMap.newKeySet<String>()
 +
 +    private var loaded = false
 +
-+    /** "Sharp pixels" chosen for a background (by id); missing = follow what was found when it was added */
-+    private val sharp = mutableStateMapOf<String, Boolean>()
 +    private val pixelArtFound = ConcurrentHashMap<String, Boolean>()
 +
 +    /** Packs being brought up to date (pixel art found) right now; they play once that's done */
@@ -3915,7 +5744,6 @@ index 0000000..a084fbf
 +        runCatching {
 +            val json = gson.fromJson(settingsFile.readText(), JsonObject::class.java)
 +            json.get("background")?.asString?.let { selected = it }
-+            json.getAsJsonObject("sharp")?.entrySet()?.forEach { (k, v) -> sharp[k] = v.asBoolean }
 +        }
 +        // The old built-in backgrounds are gone: fall back to the panorama and free their converted frames
 +        if (selected.startsWith("builtin:")) {
@@ -3927,6 +5755,7 @@ index 0000000..a084fbf
 +            priority = Thread.MIN_PRIORITY
 +        }.start()
 +        refreshMine()
++        resumeConversions()
 +        upgradeOld()
 +        // A built-in that hasn't been turned into frames yet starts now, in the background
 +        runCatching { playable(selected) }
@@ -3937,24 +5766,12 @@ index 0000000..a084fbf
 +            settingsFile.parentFile.mkdirs()
 +            val json = JsonObject()
 +            json.addProperty("background", selected)
-+            json.add("sharp", JsonObject().apply { sharp.forEach { (k, v) -> addProperty(k, v) } })
 +            settingsFile.writeText(gson.toJson(json))
 +        }
 +    }
 +
 +    fun select(id: String) {
 +        selected = id
-+        save()
-+    }
-+
-+
-+    /** Sharp pixels for this background: your choice, or on by default (crisp, and no zoom) */
-+    fun sharpPixels(id: String = selected): Boolean = sharp[id] ?: true
-+
-+    fun sharpOverride(id: String = selected): Boolean? = sharp[id]
-+
-+    fun setSharpPixels(id: String, on: Boolean) {
-+        sharp[id] = on
 +        save()
 +    }
 +
@@ -3989,8 +5806,61 @@ index 0000000..a084fbf
 +        }.start()
 +    }
 +
++    /** The original file kept while an import is being turned into frames: `<id>.src.<ext>` */
++    private fun isOriginal(f: File): Boolean = f.name.substringAfter('.', "").startsWith("src.")
++
++    private fun originals(): List<File> = mineDir.listFiles { f -> f.isFile && isOriginal(f) }.orEmpty().toList()
++
++    /** Imports the game closed on before they finished: carry on with them, quietly */
++    private fun resumeConversions() {
++        for (original in originals()) {
++            val id = original.name.substringBefore('.')
++            File(mineDir, "$id.hbg.part").delete()
++            if (File(mineDir, "$id.hbg").isFile) original.delete() else convertLater(id, original)
++        }
++    }
++
++    /** Turns an import into frames in the background, at low priority; the card shows how far it's got */
++    private fun convertLater(id: String, source: File) {
++        if (!converting.add(id)) return
++        Snapshot.withMutableSnapshot { conversion[id] = 0f }
++        Thread({
++            val out = File(mineDir, "$id.hbg")
++            try {
++                var shown = -1
++                HippoFramePack.convert(source, out) { p ->
++                    val percent = (p * 100).toInt()
++                    if (percent != shown) {
++                        shown = percent
++                        Snapshot.withMutableSnapshot { conversion[id] = p }
++                    }
++                }
++                source.delete()
++                // Removed while it was converting
++                if (!File(mineDir, "$id.txt").isFile) out.delete()
++            } catch (e: Throwable) {
++                LOGGER.warn("Couldn't turn background {} into frames", source.name, e)
++                status = if (e is IllegalStateException && e.message != null) e.message else "Couldn't add that file."
++                out.delete()
++                source.delete()
++                File(mineDir, "$id.txt").delete()
++                if (selected == "mine:$id") select(DEFAULT)
++            } finally {
++                converting.remove(id)
++                Snapshot.withMutableSnapshot {
++                    conversion.remove(id)
++                    ready++
++                }
++                refreshMine()
++            }
++        }, "Hippo Client background import").apply {
++            isDaemon = true
++            priority = Thread.MIN_PRIORITY
++        }.start()
++    }
++
 +    fun refreshMine() {
-+        val files = mineDir.listFiles { f -> f.name.endsWith(".hbg") || HippoNativeVideo.isVideo(f) }.orEmpty()
++        val files = mineDir.listFiles { f -> (f.name.endsWith(".hbg") || HippoNativeVideo.isVideo(f)) && !isOriginal(f) }.orEmpty()
 +        // One entry per id; prefer the raw video (native) over a leftover pack of the same id
 +        val byId = LinkedHashMap<String, File>()
 +        for (f in files.sortedByDescending { it.lastModified() }) {
@@ -3998,9 +5868,11 @@ index 0000000..a084fbf
 +            val existing = byId[id]
 +            if (existing == null || (!HippoNativeVideo.isVideo(existing) && HippoNativeVideo.isVideo(f))) byId[id] = f
 +        }
-+        val found = byId.entries.sortedByDescending { it.value.lastModified() }.map { (id, file) ->
++        val pending = originals().filter { it.name.substringBefore('.') !in byId }.associateBy { it.name.substringBefore('.') }
++        val all = (byId.entries.map { it.toPair() } + pending.entries.map { it.toPair() }).sortedByDescending { it.first }
++        val found = all.map { (id, file) ->
 +            val title = File(mineDir, "$id.txt").takeIf { it.isFile }?.readText()?.trim() ?: id
-+            Mine(id, title, file)
++            Mine(id, title, file, id in pending)
 +        }
 +        Snapshot.withMutableSnapshot {
 +            mine.clear()
@@ -4013,6 +5885,7 @@ index 0000000..a084fbf
 +        File(mineDir, "${item.id}.hbg").delete()
 +        mineVideo(item.id)?.delete()
 +        File(mineDir, "${item.id}.txt").delete()
++        originals().filter { it.name.substringBefore('.') == item.id }.forEach { it.delete() }
 +        if (selected == "mine:${item.id}") select(DEFAULT)
 +        refreshMine()
 +    }
@@ -4088,17 +5961,24 @@ index 0000000..a084fbf
 +
 +    /** The first frame of one of the player's own backgrounds, for the picker */
 +    fun mineStill(item: Mine): ImageBitmap? = stills["mine:${item.id}"] ?: runCatching {
-+        val awt = if (HippoNativeVideo.isVideo(item.file)) {
-+            HippoFramePack.firstFrame(item.file)
-+        } else {
-+            val header = HippoFramePack.open(item.file)
-+            RandomAccessFile(item.file, "r").use { raf -> HippoFramePack.readFrame(raf, header.offsets[0]) }
++        val awt = when {
++            item.file.name.endsWith(".hbg") -> {
++                val header = HippoFramePack.open(item.file)
++                RandomAccessFile(item.file, "r").use { raf -> HippoFramePack.readFrame(raf, header.offsets[0]) }
++            }
++            HippoNativeVideo.isVideo(item.file) -> HippoFramePack.firstFrame(item.file)
++            // A picture or GIF still waiting to be converted: its first frame
++            else -> ImageIO.read(item.file)
 +        }
 +        awt?.let { PolyBitmap.fromAwt(it).asComposeImageBitmap() }
 +    }.getOrNull()?.also { stills["mine:${item.id}"] = it }
 +
 +    // ---- Adding your own ----
 +
++    /**
++     * Adding one is just a file copy, so it shows up (and is picked) straight away with a still;
++     * turning it into frames happens afterwards in the background (see [convertLater]).
++     */
 +    fun importFromFile() {
 +        Thread({
 +            try {
@@ -4110,35 +5990,21 @@ index 0000000..a084fbf
 +                }
 +                val id = System.currentTimeMillis().toString()
 +                mineDir.mkdirs()
++                val ext = source.extension.lowercase()
 +                val native = HippoNativeVideo.isVideo(source) &&
 +                    org.polyfrost.polyplus.client.PolyPlusMainMenuConfig.smoothVideoNativePlayer &&
 +                    HippoNativeVideo.available
-+                if (native) {
-+                    // Keep the video as-is and play it live: nothing to unpack, so it's ready at once
-+                    status = "Adding ${source.name}..."
-+                    importProgress = null
-+                    source.copyTo(File(mineDir, "$id.${source.extension.lowercase()}"), overwrite = true)
-+                } else {
-+                    status = "Adding ${source.name}..."
-+                    importProgress = 0f
-+                    val out = File(mineDir, "$id.hbg")
-+                    HippoFramePack.convert(source, out) { p ->
-+                        importProgress = p
-+                        status = "Adding ${source.name}... ${(p * 100).toInt()}%"
-+                    }
-+                }
++                // Keep the video as-is for the native player, or keep the original until it's converted
++                val copy = File(mineDir, if (native) "$id.$ext" else "$id.src.$ext")
++                Files.copy(source.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
 +                File(mineDir, "$id.txt").writeText(source.nameWithoutExtension)
 +                refreshMine()
 +                select("mine:$id")
 +                status = null
-+                importProgress = null
-+            } catch (e: IllegalStateException) {
-+                status = e.message
-+                importProgress = null
++                if (!native) convertLater(id, copy)
 +            } catch (e: Throwable) {
 +                LOGGER.warn("Couldn't add a background", e)
 +                status = "Couldn't add that file."
-+                importProgress = null
 +            }
 +        }, "Hippo Client background import").apply { isDaemon = true }.start()
 +    }
@@ -4628,10 +6494,10 @@ index 0000000..ab04ab0
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt
 new file mode 100644
-index 0000000..c1028c4
+index 0000000..9d3d108
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,258 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -4703,39 +6569,72 @@ index 0000000..c1028c4
 +        refresh()
 +    }
 +
++    /** Bumped by every refresh, so an older reply (other tab, slow network) never overwrites a newer one */
++    @Volatile private var generation = 0
++
 +    fun refresh() {
 +        loading = true
++        val which = tab
++        val mine = ++generation
 +        background("gallery list") {
-+            val path = if (tab == 1) "/gallery/top" else "/gallery/new"
++            val path = if (which == 1) "/gallery/top" else "/gallery/new"
++            // The list is cached for a minute on the way; ask for a fresh copy
++            val url = HippoPresence.SERVER_URL + path + "?t=" + System.currentTimeMillis()
 +            val response = HippoCapes.http.send(
-+                HttpRequest.newBuilder(URI.create(HippoPresence.SERVER_URL + path)).timeout(Duration.ofSeconds(15)).GET().build(),
++                HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(15)).GET().build(),
 +                HttpResponse.BodyHandlers.ofString(),
 +            )
++            if (mine != generation) return@background
 +            if (response.statusCode() != 200) error("The gallery isn't reachable right now.")
-+            val parsed = response.body().lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
-+                val parts = line.split('\t', limit = 5)
-+                if (parts.size < 5) null
-+                else Item(parts[0], parts[1].toLongOrNull() ?: 0L, parts[2].toIntOrNull() ?: 0, parts[3] == "1", parts[4])
-+            }.toList()
++            val body = response.body()
++            val parsed = parse(body)
++            if (parsed.isEmpty() && body.isNotBlank()) LOGGER.warn("Gallery list had text but no items: {}", body.take(200))
 +            Snapshot.withMutableSnapshot {
 +                items.clear()
 +                items.addAll(parsed)
 +            }
-+            status = if (parsed.isEmpty()) (if (tab == 1) "Nothing in Top yet. Backgrounds get here once 3 players pick them." else "Nobody has shared a background yet.") else null
++            status = when {
++                parsed.isNotEmpty() -> null
++                which == 1 -> "Nothing in Top yet. Backgrounds get here once 3 players pick them."
++                else -> "Nobody has shared a background yet."
++            }
 +        }
 +    }
++
++    /** One per line, tab separated: id, created, uses, pinned, title (the server's listing()) */
++    internal fun parse(body: String): List<Item> = body.lineSequence().mapNotNull { raw ->
++        val line = raw.trim('\r', '\n', ' ', '\uFEFF')
++        if (line.isEmpty()) return@mapNotNull null
++        val parts = line.split('\t')
++        val id = parts.getOrNull(0)?.trim().orEmpty()
++        if (id.isEmpty() || !id.all { it.isLetterOrDigit() }) return@mapNotNull null
++        Item(
++            id,
++            parts.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L,
++            parts.getOrNull(2)?.trim()?.toDoubleOrNull()?.toInt() ?: 0,
++            parts.getOrNull(3)?.trim().let { it == "1" || it == "true" },
++            parts.drop(4).joinToString("\t").trim().ifEmpty { id },
++        )
++    }.toList()
 +
 +    fun thumb(id: String): ImageBitmap? {
 +        thumbs[id]?.let { return it }
 +        if (fetchingThumbs.add(id)) {
 +            Thread({
-+                runCatching {
-+                    val bytes = HippoCapes.http.send(
++                val ok = runCatching {
++                    val response = HippoCapes.http.send(
 +                        HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}/gallery/$id.jpg")).timeout(Duration.ofSeconds(15)).GET().build(),
 +                        HttpResponse.BodyHandlers.ofByteArray(),
-+                    ).body()
-+                    ImageIO.read(bytes.inputStream())?.let { thumbs[id] = PolyBitmap.fromAwt(it).asComposeImageBitmap() }
++                    )
++                    val image = if (response.statusCode() == 200) ImageIO.read(response.body().inputStream()) else null
++                    image?.let { thumbs[id] = PolyBitmap.fromAwt(it).asComposeImageBitmap() } != null
++                }.onFailure { LOGGER.warn("Couldn't load the gallery thumbnail for {}", id, it) }.getOrDefault(false)
++                if (ok) {
 +                    Snapshot.withMutableSnapshot { thumbsReady++ }
++                } else {
++                    // Let a failed one try again a little later
++                    runCatching { Thread.sleep(THUMB_RETRY_MS) }
++                    fetchingThumbs.remove(id)
 +                }
 +            }, "Hippo Client gallery thumbnail").apply { isDaemon = true }.start()
 +        }
@@ -4816,6 +6715,7 @@ index 0000000..c1028c4
 +        }
 +    }
 +
++    private const val THUMB_RETRY_MS = 15_000L
 +    private const val SHARE_MAX_BYTES = 55L * 1024 * 1024
 +
 +    /** Admin only; everyone else gets told so by the server */
@@ -4989,10 +6889,10 @@ index 0000000..27bcd44
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt
 new file mode 100644
-index 0000000..0e8bd50
+index 0000000..a5b3fdb
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoVideoBackground.kt
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,301 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -5109,10 +7009,6 @@ index 0000000..0e8bd50
 +    /** Called with the video file if WATERMeDIA can't play it, so the caller can fall back to frames */
 +    var onNativeFailed: ((File) -> Unit)? = null
 +
-+    /** The "Sharp pixels" choice for the background on screen; null follows what was found when it was added */
-+    @Volatile
-+    var sharpOverride: Boolean? = null
-+
 +    /**
 +     * Which background to play, or null for none. Called from the menu. A real video file is played
 +     * live by WATERMeDIA (instant, no conversion); a frame pack (.hbg) is decoded as usual.
@@ -5190,9 +7086,9 @@ index 0000000..0e8bd50
 +        if (!showing) return
 +        val tw = img.width
 +        val th = img.height
-+        // Sharp (nearest) by default; the only effect is the texture filter — the image is always
-+        // drawn at the exact cover-fit scale, so it never zooms or crops more than it has to.
-+        val sharp = sharpOverride ?: true
++        // Always sharp (nearest filtering), drawn at the exact cover-fit scale, so it never zooms
++        // or crops more than it has to.
++        val sharp = true
 +        if (filterSharp != sharp) texture?.let { if (setFilter(it, sharp)) filterSharp = sharp }
 +        val scale = maxOf(guiWidth.toFloat() / tw, guiHeight.toFloat() / th)
 +        val x = (guiWidth - tw * scale) / 2f
@@ -7317,7 +9213,7 @@ index e940642..5d22f7d 100644
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..b65436c 100644
+index e30762d..0b25f08 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -1,7 +1,14 @@
@@ -7731,20 +9627,22 @@ index e30762d..b65436c 100644
 +    val file = remember(id, ready) { HippoBackgrounds.playable(id) }
 +    // The game draws the frames itself (full quality, see HippoVideoBackground); this only hands it the file
 +    LaunchedEffect(file) { org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.use(file) }
-+    val sharpChoice = HippoBackgrounds.sharpOverride(id)
-+    LaunchedEffect(sharpChoice, file) { org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.sharpOverride = sharpChoice }
 +    // Keeps playing in Singleplayer, Multiplayer and the other menus; it stops once a world loads
 +    // (HippoBackgrounds' tick), so coming back to the title screen doesn't restart the animation
 +    if (org.polyfrost.polyplus.client.backgrounds.HippoVideoBackground.showing) return
-+    // Until the first frame is up (or while a built-in is prepared the first time), a still
-+    val still = id.removePrefix("builtin:").takeIf { id.startsWith("builtin:") }?.let { HippoBackgrounds.still(it) }
++    // Until the first frame is up (or while an import is still being converted), a still
++    val still = when {
++        id.startsWith("builtin:") -> HippoBackgrounds.still(id.removePrefix("builtin:"))
++        id.startsWith("mine:") -> HippoBackgrounds.mine.firstOrNull { it.id == id.removePrefix("mine:") }?.let { HippoBackgrounds.mineStill(it) }
++        else -> null
++    }
 +    if (still != null) {
 +        Image(
 +            still,
 +            contentDescription = null,
 +            modifier = modifier,
 +            contentScale = ContentScale.Crop,
-+            filterQuality = FilterQuality.Medium,
++            filterQuality = FilterQuality.None,
 +        )
 +    }
 +}
@@ -7796,7 +9694,6 @@ index e30762d..b65436c 100644
 +                        McButton("+ Import", { HippoBackgrounds.importFromFile() }, Modifier.width(150.dp))
 +                        HippoBackgrounds.status?.let { Text(it, color = Color(0xFFFFFF55), style = label) }
 +                    }
-+                    HippoBackgrounds.importProgress?.let { HippoProgressBar(it, Modifier.width(420.dp)) }
 +                    HippoGallery.shareStatus?.let { Text(it, color = HIPPO_ACCENT, style = label) }
 +                    HippoGallery.shareProgress?.let { HippoProgressBar(it, Modifier.width(420.dp)) }
 +                    if (HippoBackgrounds.mine.isEmpty()) {
@@ -7811,8 +9708,14 @@ index e30762d..b65436c 100644
 +                                    ThemeCard(item.title, remember(item.id) { HippoBackgrounds.mineStill(item) }, HippoBackgrounds.selected == "mine:${item.id}") {
 +                                        HippoBackgrounds.select("mine:${item.id}")
 +                                    }
++                                    HippoBackgrounds.conversion[item.id]?.let { p ->
++                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++                                            HippoProgressBar(p, Modifier.width(120.dp))
++                                            Text("${(p * 100).toInt()}%", color = Color(0xFF8A8A8A), style = PolyTheme.current.typography.label)
++                                        }
++                                    }
 +                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-+                                        SmallButton("Share", HIPPO_ACCENT) { HippoGallery.share(item) }
++                                        if (!item.converting) SmallButton("Share", HIPPO_ACCENT) { HippoGallery.share(item) }
 +                                        SmallButton("Remove", Color(0xFFFF7070)) { HippoBackgrounds.remove(item) }
 +                                    }
 +                                }
@@ -7836,13 +9739,6 @@ index e30762d..b65436c 100644
 +            }
 +            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
 +                McButton("Done", onClose, Modifier.width(160.dp))
-+                val id = HippoBackgrounds.selected
-+                if (id != HippoBackgrounds.PANORAMA) {
-+                    @Suppress("UNUSED_VARIABLE") val ready = HippoBackgrounds.ready
-+                    val on = HippoBackgrounds.sharpPixels(id)
-+                    // Pixel art found when it was added starts on; this forces it either way for the chosen background
-+                    McButton(if (on) "Sharp pixels: On" else "Sharp pixels: Off", { HippoBackgrounds.setSharpPixels(id, !on) }, Modifier.width(220.dp))
-+                }
 +            }
 +        }
 +    }
@@ -12215,12 +14111,147 @@ index b4d2704..0063be2 100644
                      },
                      polyPlusCape = items.firstOrNull { it.type == CosmeticType.Cape && it.equipped }?.let { capeName(it) },
                      mojangState = mojangState,
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/healthindicators/HealthIndicators.kt b/src/main/kotlin/org/polyfrost/polyplus/client/healthindicators/HealthIndicators.kt
+new file mode 100644
+index 0000000..9991c0f
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/healthindicators/HealthIndicators.kt
+@@ -0,0 +1,129 @@
++@file:OptIn(ExperimentalOneConfigUiApi::class)
++
++package org.polyfrost.polyplus.client.healthindicators
++
++import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
++import net.fabricmc.fabric.api.event.player.AttackEntityCallback
++import net.minecraft.client.Minecraft
++import net.minecraft.world.InteractionResult
++import net.minecraft.world.entity.LivingEntity
++import org.polyfrost.compose.render.PolyColor
++import org.polyfrost.oneconfig.api.hud.v1.HudManager
++import org.polyfrost.oneconfig.api.hud.v1.TextHud
++import org.polyfrost.oneconfig.api.hud.v1.TextRun
++import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
++import org.polyfrost.polyplus.PolyPlusConstants
++import org.polyfrost.polyplus.client.PolyPlusConfig
++import org.polyfrost.polyplus.client.recording.RecordingOverlay
++
++/**
++ * Popper's Health Indicators, built into Hippo Client. The drawing, hearts, layout and predictive
++ * health are G's original code (this package); settings live in Hippo Client > Health Indicators and
++ * are copied into [LightHealthConfig] every tick. The on-screen number is the "Health Number" HUD.
++ */
++object HealthIndicators {
++    private var started = false
++
++    fun initialize() {
++        if (started) return
++        started = true
++        sync()
++        AttackEntityCallback.EVENT.register(AttackEntityCallback { player, level, _, entity, _ ->
++            if (level.isClientSide && player == Minecraft.getInstance().player && entity is LivingEntity) {
++                PredictiveHealth.onAttack(player, entity)
++                HudNumber.onHit(entity)
++            }
++            InteractionResult.PASS
++        })
++        ClientTickEvents.END_CLIENT_TICK.register(ClientTickEvents.EndTick { client ->
++            sync()
++            PredictiveHealth.tick(client)
++        })
++        HudManager.register(HealthNumberHud(), PolyPlusConstants.ID, "assets/polyplus/brand/oneclient.svg")
++    }
++
++    private val positions = LightHealthConfig.NumberPos.entries
++    private val modes = listOf(LightHealthConfig.HudMode.SELF, LightHealthConfig.HudMode.TARGET, LightHealthConfig.HudMode.BOTH)
++
++    /** Copies Hippo's settings into the renderer's settings object */
++    fun sync() {
++        val c = LightHealthConfig.get()
++        val p = PolyPlusConfig
++        c.enabled = p.healthIndicators
++        c.drawnInOverlay = runCatching { RecordingOverlay.drawsHealth() }.getOrDefault(false)
++        c.showHearts = p.hiShowHearts
++        c.showNumber = p.hiShowNumber
++        c.showInvisible = p.hiShowInvisible
++        c.hideBelowName = p.healthIndicators && p.hiHideBelowName
++        c.exactSelf = p.healthIndicators && p.hiExactSelf
++        c.height = p.hiHeight
++        c.scale = p.hiScale
++        c.spacing = p.hiSpacing
++        c.heartsPerRow = Math.round(p.hiHeartsPerRow)
++        c.exactOthers = p.hiExactOthers
++        c.leftOnTop = p.hiLeftOnTop
++        c.numberPos = positions.getOrElse(p.hiNumberPos) { LightHealthConfig.NumberPos.ABOVE_NAME }
++        c.numberScale = p.hiNumberScale
++        c.centreWithNumber = p.hiCentreWithNumber
++        c.numberBackground = p.hiNumberBackground
++        c.numberShadow = p.hiNumberShadow
++        c.gradientNumber = p.hiGradientNumber
++        c.gradientColors = p.hiGradientColors.ifBlank { LightHealthConfig.DEFAULT_GRADIENT }
++        c.absorptionColor = p.hiAbsorptionColor.ifBlank { LightHealthConfig.DEFAULT_ABSORPTION }
++        c.nameGap = p.hiNameGap
++        // Turning prediction on starts everyone off matching you
++        if (p.hiPredictive && !c.predictive && started) PredictiveHealth.reset()
++        c.predictive = p.hiPredictive
++        c.predictRegen = p.hiPredictRegen
++        c.predictDual = p.hiPredictDual
++        c.hudMode = modes.getOrElse(p.hiHudMode) { LightHealthConfig.HudMode.BOTH }
++        c.showMobs = p.hiShowMobs
++        c.mobHearts = p.hiMobHearts
++        c.mobNumber = p.hiMobNumber
++        c.clamp()
++    }
++}
++
++/** Your health and/or the last thing you hit, coloured like the indicators */
++class HealthNumberHud : TextHud("health_number.json", "Health Number", Category.PLAYER, "") {
++    override val description: String
++        get() = "Your health, the last player or mob you hit, or both. Choose which in Hippo Client > Health Indicators."
++
++    private var showing = false
++
++    override fun getText(): String? = null
++
++    override fun getTextRuns(): List<TextRun> {
++        val c = LightHealthConfig.get()
++        val mc = Minecraft.getInstance()
++        val player = mc.player
++        val runs = ArrayList<TextRun>()
++        val wantSelf = c.hudMode == LightHealthConfig.HudMode.SELF || c.hudMode == LightHealthConfig.HudMode.BOTH
++        val wantTarget = c.hudMode == LightHealthConfig.HudMode.TARGET || c.hudMode == LightHealthConfig.HudMode.BOTH
++        if (player == null || !c.enabled) {
++            showing = false
++            if (!HudManager.isPreviewing(this)) return runs
++            // Example for the HUD editor
++            if (wantSelf) runs += run("20.00", c.numberColor(20f, 20f, 0f))
++            if (wantTarget) {
++                if (runs.isNotEmpty()) runs += TextRun("  ")
++                runs += run("12.50", c.numberColor(12.5f, 20f, 0f))
++            }
++            return runs
++        }
++        if (wantSelf) runs += run(LightHealthConfig.format(player.health, player.absorptionAmount), c.numberColor(player.health, player.maxHealth, player.absorptionAmount))
++        val target = if (wantTarget) HudNumber.target() else null
++        if (target != null) {
++            val health = PredictiveHealth.health(target, target.health)
++            val absorb = PredictiveHealth.absorption(target, target.absorptionAmount)
++            if (runs.isNotEmpty()) runs += TextRun("  ")
++            runs += run(LightHealthConfig.format(health, absorb), c.numberColor(health, PredictiveHealth.max(target, target.maxHealth), absorb))
++        }
++        showing = runs.isNotEmpty()
++        return runs
++    }
++
++    override fun shouldShow(): Boolean = showing || HudManager.isPreviewing(this)
++
++    private fun run(text: String, rgb: Int) = TextRun(text, PolyColor(0xFF000000.toInt() or rgb))
++}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/hidden/HiddenAccounts.kt b/src/main/kotlin/org/polyfrost/polyplus/client/hidden/HiddenAccounts.kt
 new file mode 100644
-index 0000000..c65b58d
+index 0000000..8e806e6
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/hidden/HiddenAccounts.kt
-@@ -0,0 +1,285 @@
+@@ -0,0 +1,296 @@
 +package org.polyfrost.polyplus.client.hidden
 +
 +import com.sun.jna.Library
@@ -12257,13 +14288,12 @@ index 0000000..c65b58d
 +import java.util.UUID
 +
 +/**
-+ * Hidden accounts: a private account list opened by holding A + L + T for 3 seconds on the title
-+ * or Multiplayer screen. These accounts live in their own encrypted file (Windows DPAPI, current
++ * Hidden accounts: a private account list opened by pressing and holding A, then L, then T, then S
++ * (keeping the earlier keys held) on the title or Multiplayer screen. These accounts live in their own encrypted file (Windows DPAPI, current
 + * user only), never in the launcher's account store, and are never logged, shown elsewhere, sent
 + * to the mirror, or tied to the player's Hippo/Discord account.
 + */
 +object HiddenAccounts {
-+    private const val HOLD_MS = 3_000L
 +    private val MAGIC = byteArrayOf('H'.code.toByte(), 'H'.code.toByte(), 'A'.code.toByte(), '1'.code.toByte())
 +    private val ENTROPY = "Hippo hidden accounts v1".toByteArray(Charsets.UTF_8)
 +    private val JSON = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -12276,7 +14306,10 @@ index 0000000..c65b58d
 +    /** The hidden account currently in use, if any */
 +    @Volatile private var activeId: UUID? = null
 +
-+    private var heldSince = 0L
++    /** How many keys of A, L, T, S are held, pressed in that order */
++    private var progress = 0
++    /** A key went down out of order; wait until all four are let go */
++    private var broken = false
 +    private var opened = false
 +    private var started = false
 +
@@ -12309,31 +14342,40 @@ index 0000000..c65b58d
 +        val screen = mc.screen
 +        val onMenu = screen is TitleScreen || screen is JoinMultiplayerScreen || MainMenuReplacement.isMenu(screen)
 +        val typing = runCatching { (screen?.focused as? EditBox)?.isFocused == true }.getOrDefault(false)
-+        if (!onMenu || typing || !mc.isWindowActive || !keysHeld(mc)) {
-+            heldSince = 0L
++        val down = if (onMenu && !typing && mc.isWindowActive) keysDown(mc) else BooleanArray(SEQUENCE_LENGTH)
++        // Letting go of any key in the sequence starts it over
++        if ((0 until progress).any { !down[it] }) {
++            progress = 0
 +            opened = false
++        }
++        if (down.none { it }) broken = false
++        if (broken) return
++        while (progress < SEQUENCE_LENGTH && down[progress]) progress++
++        if ((progress until SEQUENCE_LENGTH).any { down[it] }) {
++            // Pressed ahead of its turn
++            broken = true
++            progress = 0
 +            return
 +        }
-+        val now = System.currentTimeMillis()
-+        if (heldSince == 0L) heldSince = now
-+        if (!opened && now - heldSince >= HOLD_MS) {
++        if (progress == SEQUENCE_LENGTH && !opened) {
 +            opened = true
 +            ClientPlatform.setScreen(HiddenAccountsScreen(screen))
 +        }
 +    }
 +
-+    private fun keysHeld(mc: Minecraft): Boolean = runCatching {
++    private const val SEQUENCE_LENGTH = 4
++
++    /** Whether A, L, T and S are held, in that order */
++    private fun keysDown(mc: Minecraft): BooleanArray = runCatching {
 +        //? if >= 26.3 {
-+        InputConstants.isKeyDown(mc.window, InputConstants.KEY_A) &&
-+            InputConstants.isKeyDown(mc.window, InputConstants.KEY_L) &&
-+            InputConstants.isKeyDown(mc.window, InputConstants.KEY_T)
++        intArrayOf(InputConstants.KEY_A, InputConstants.KEY_L, InputConstants.KEY_T, InputConstants.KEY_S)
++            .map { InputConstants.isKeyDown(mc.window, it) }.toBooleanArray()
 +        //?} else {
 +        /*val handle = mc.window.handle()
-+        GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_A) == GLFW.GLFW_PRESS &&
-+            GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_L) == GLFW.GLFW_PRESS &&
-+            GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_T) == GLFW.GLFW_PRESS
++        intArrayOf(GLFW.GLFW_KEY_A, GLFW.GLFW_KEY_L, GLFW.GLFW_KEY_T, GLFW.GLFW_KEY_S)
++            .map { GLFW.glfwGetKey(handle, it) == GLFW.GLFW_PRESS }.toBooleanArray()
 +        *///?}
-+    }.getOrDefault(false)
++    }.getOrDefault(BooleanArray(SEQUENCE_LENGTH))
 +
 +    // ---- The account list ----
 +
@@ -12508,7 +14550,7 @@ index 0000000..c65b58d
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/hidden/HiddenAccountsScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/hidden/HiddenAccountsScreen.kt
 new file mode 100644
-index 0000000..31d8a4e
+index 0000000..2af813c
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/hidden/HiddenAccountsScreen.kt
 @@ -0,0 +1,234 @@
@@ -12559,7 +14601,7 @@ index 0000000..31d8a4e
 +import org.polyfrost.polyplus.client.utils.ClientPlatform
 +import org.polyfrost.polyplus.client.utils.runSuspendCatching
 +
-+/** The hidden account menu (hold A + L + T for 3 seconds on the title or Multiplayer screen) */
++/** The hidden account menu (press and hold A, L, T, then S on the title or Multiplayer screen) */
 +class HiddenAccountsScreen(previousScreen: Screen?) : OverlayScreen(previousScreen) {
 +
 +    private companion object {
@@ -12745,6 +14787,156 @@ index 0000000..31d8a4e
 +            }
 +        }
 +    }
++}
+diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/kbdisplay/KbDisplay.kt b/src/main/kotlin/org/polyfrost/polyplus/client/kbdisplay/KbDisplay.kt
+new file mode 100644
+index 0000000..ac7ca6d
+--- /dev/null
++++ b/src/main/kotlin/org/polyfrost/polyplus/client/kbdisplay/KbDisplay.kt
+@@ -0,0 +1,144 @@
++@file:OptIn(ExperimentalOneConfigUiApi::class)
++
++package org.polyfrost.polyplus.client.kbdisplay
++
++import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
++import net.fabricmc.fabric.api.event.player.AttackEntityCallback
++import net.minecraft.client.Minecraft
++import net.minecraft.core.registries.Registries
++import net.minecraft.util.Mth
++import net.minecraft.world.InteractionResult
++import net.minecraft.world.entity.Entity
++import net.minecraft.world.entity.LivingEntity
++import net.minecraft.world.entity.player.Player
++import net.minecraft.world.item.enchantment.EnchantmentHelper
++import net.minecraft.world.item.enchantment.Enchantments
++import org.polyfrost.compose.render.PolyColor
++import org.polyfrost.oneconfig.api.hud.v1.HudManager
++import org.polyfrost.oneconfig.api.hud.v1.TextHud
++import org.polyfrost.oneconfig.api.hud.v1.TextRun
++import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
++import org.polyfrost.polyplus.PolyPlusConstants
++import org.polyfrost.polyplus.client.PolyPlusConfig
++import kotlin.math.abs
++import kotlin.math.roundToInt
++
++/**
++ * G's KB displacement readout (legit version), built into Hippo Client. It only watches: after each
++ * hit it shows the angle between the yaw the server will use for the bonus knockback and the
++ * direction to the player you hit. It never changes, adds or holds back anything sent to the server.
++ *
++ * The server takes that yaw from the last movement packet it got. Your click goes out at the start of
++ * a tick, before that tick's movement packet, so the yaw that counts is the one you had at the end of
++ * the previous tick, remembered at END_CLIENT_TICK.
++ */
++object KbDisplay {
++    private const val DEGREES = 57.29577951308232
++    private const val FULL_CHARGE = 0.9f
++
++    private var started = false
++    private var sentYaw = 0f
++
++    /** Signed angle of the last counted hit: negative = aimed left of them, positive = right. NaN = none */
++    var lastSigned = Float.NaN
++        private set
++    private var lastTimeMs = 0L
++
++    fun initialize() {
++        if (started) return
++        started = true
++        ClientTickEvents.END_CLIENT_TICK.register(ClientTickEvents.EndTick { client ->
++            client.player?.let { sentYaw = it.yRot }
++            if (client.level == null) lastSigned = Float.NaN
++        })
++        AttackEntityCallback.EVENT.register(AttackEntityCallback { player, level, _, entity, _ ->
++            if (level.isClientSide) onAttack(player, entity)
++            InteractionResult.PASS
++        })
++        HudManager.register(KbDisplayHud(), PolyPlusConstants.ID, "assets/polyplus/brand/oneclient.svg")
++    }
++
++    private fun onAttack(player: Player, target: Entity) {
++        if (!PolyPlusConfig.kbDisplay || target !is LivingEntity || player != Minecraft.getInstance().player) return
++        val dx = target.x - player.x
++        val dz = target.z - player.z
++        val targetYaw = Mth.wrapDegrees((Mth.atan2(dz, dx) * DEGREES).toFloat() - 90f)
++        val signed = Mth.wrapDegrees(sentYaw - targetYaw)
++        val minAngle = PolyPlusConfig.kbMinAngle.roundToInt()
++        val bigEnough = minAngle == 0 || abs(signed) > minAngle
++        if (bigEnough && (!PolyPlusConfig.kbOnlyBonusHits || knockbackBonus(player) > 0)) {
++            lastSigned = signed
++            lastTimeMs = System.currentTimeMillis()
++        } else {
++            lastSigned = Float.NaN // not a displacement: the readout goes away
++        }
++    }
++
++    /** Extra knockback levels a hit carries: 1 for a sprint hit, plus the Knockback enchant level */
++    private fun knockbackBonus(p: Player): Int {
++        var bonus = if (p.isSprinting && p.getAttackStrengthScale(0.5f) > FULL_CHARGE) 1 else 0
++        runCatching {
++            val reg = p.level().registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
++            bonus += EnchantmentHelper.getItemEnchantmentLevel(reg.getOrThrow(Enchantments.KNOCKBACK), p.mainHandItem)
++        }
++        return bonus
++    }
++
++    fun expired(): Boolean {
++        val after = PolyPlusConfig.kbHideAfter.roundToInt()
++        return after > 0 && System.currentTimeMillis() - lastTimeMs > after * 1000L
++    }
++
++    /** The number for a signed angle; the arrow is added separately */
++    fun format(signed: Float): String {
++        val mag = abs(signed)
++        val v = if (PolyPlusConfig.kbFormat == FORMAT_UNDER_OVER && signed > 0f) 360f - mag else mag
++        return "${v.roundToInt()}°"
++    }
++
++    fun colourFor(signed: Float): Int {
++        val p = PolyPlusConfig
++        if (!p.kbColourByDirection || abs(signed) < 0.05f) return parse(p.kbNeutralColor, 0xFFFFFFFF.toInt())
++        return if (signed < 0) parse(p.kbLeftColor, 0xFFFF5555.toInt()) else parse(p.kbRightColor, 0xFF4D8DFF.toInt())
++    }
++
++    private fun parse(hex: String, fallback: Int): Int =
++        hex.trim().removePrefix("#").toLongOrNull(16)?.let { v -> (if (hex.trim().removePrefix("#").length <= 6) v or 0xFF000000L else v).toInt() } ?: fallback
++
++    const val FORMAT_ARROWS = 0
++    const val FORMAT_UNDER_OVER = 1
++}
++
++/** The last hit's displacement angle, with a ← or → for the side you aimed */
++class KbDisplayHud : TextHud("kb_display.json", "KB Display", Category.COMBAT, "") {
++    override val description: String
++        get() = "The angle between your aim and the player you hit, on your last hit. Settings in Hippo Client > KB Display."
++
++    private var showing = false
++
++    override fun getText(): String? = null
++
++    override fun getTextRuns(): List<TextRun> {
++        val preview = HudManager.isPreviewing(this)
++        val live = KbDisplay.lastSigned
++        val signed = when {
++            PolyPlusConfig.kbDisplay && !live.isNaN() && !KbDisplay.expired() -> live
++            preview -> -62f
++            else -> {
++                showing = false
++                return emptyList()
++            }
++        }
++        showing = true
++        val colour = PolyColor(KbDisplay.colourFor(signed))
++        val text = (if (PolyPlusConfig.kbShowLabel) PolyPlusConfig.kbLabel else "") + KbDisplay.format(signed)
++        val arrows = PolyPlusConfig.kbFormat == KbDisplay.FORMAT_ARROWS && abs(signed).roundToInt() != 0
++        return when {
++            !arrows -> listOf(TextRun(text, colour))
++            signed < 0 -> listOf(TextRun("← $text", colour))
++            else -> listOf(TextRun("$text →", colour))
++        }
++    }
++
++    override fun shouldShow(): Boolean = showing || HudManager.isPreviewing(this)
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/launcher/AccountSwitch.kt b/src/main/kotlin/org/polyfrost/polyplus/client/launcher/AccountSwitch.kt
 index 41e2d9a..aae5217 100644
@@ -14214,10 +16406,10 @@ index 0000000..585c212
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/recording/RecordingOverlay.kt b/src/main/kotlin/org/polyfrost/polyplus/client/recording/RecordingOverlay.kt
 new file mode 100644
-index 0000000..2afdb9c
+index 0000000..8ed5689
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/recording/RecordingOverlay.kt
-@@ -0,0 +1,786 @@
+@@ -0,0 +1,796 @@
 +package org.polyfrost.polyplus.client.recording
 +
 +import org.apache.logging.log4j.LogManager
@@ -14308,13 +16500,23 @@ index 0000000..2afdb9c
 +    /** Whether the overlay window is needed at all this frame */
 +    private fun wanted(): Boolean =
 +        windows && RecordingMc.supported() && !failed &&
-+            (PolyPlusConfig.recordingOverlay || PolyPlusConfig.healthIndicators || PolyPlusConfig.hitboxesOverlay)
++            (PolyPlusConfig.recordingOverlay || healthInOverlay() || PolyPlusConfig.hitboxesOverlay)
 +
 +    /** HUD areas only move into the overlay while it's hidden from capture, or it would just duplicate them */
 +    private fun routing(): Boolean = PolyPlusConfig.recordingOverlay && window != 0L
 +
 +    private fun worldFeatures(): Boolean =
-+        (PolyPlusConfig.healthIndicators || PolyPlusConfig.hitboxesOverlay) && window != 0L && !shadersInUse()
++        (healthInOverlay() || PolyPlusConfig.hitboxesOverlay) && window != 0L && !shadersInUse()
++
++    /** Health indicators with "Overlay" ticked */
++    private fun healthInOverlay(): Boolean = PolyPlusConfig.healthIndicators && PolyPlusConfig.healthIndicatorsOverlay
++
++    /**
++     * Whether the overlay is drawing health indicators this frame; the in-game ones (healthindicators/)
++     * step aside then. When the overlay can't draw them (not on Windows, shaders on) they stay in the game.
++     */
++    @JvmStatic
++    fun drawsHealth(): Boolean = healthInOverlay() && wanted() && worldFeatures()
 +
 +    // ---- Hooks, called from the mixins ----
 +
@@ -14444,8 +16646,8 @@ index 0000000..2afdb9c
 +        worldLines.clear()
 +        worldQuads.clear()
 +        val showBoxes = PolyPlusConfig.hitboxesOverlay && !RecordingMc.reducedDebug()
-+        val showHealth = PolyPlusConfig.healthIndicators
-+        val playersOnly = PolyPlusConfig.healthIndicatorsPlayersOnly
++        val showHealth = healthInOverlay()
++        val playersOnly = !PolyPlusConfig.hiShowMobs
 +        // The camera's right and up, from the rotation the world was drawn with
 +        val rx = view.m00(); val ry = view.m10(); val rz = view.m20()
 +        val ux = view.m01(); val uy = view.m11(); val uz = view.m21()
@@ -19203,10 +21405,10 @@ zFf^d07;P!_uG#lHu;!+nvE$z$0BEKLN^elZQnrJE5<Z9e`BF-~zjzX@GZ+A}9s_S1
 g^j@KcNvaMFgs<mW*Wi2~002N$QA?pz&Mff%0lWAOr~m)}
 
 diff --git a/src/main/resources/mixins.polyplus.json b/src/main/resources/mixins.polyplus.json
-index 1f684ee..0562a95 100644
+index 1f684ee..a80d7a0 100644
 --- a/src/main/resources/mixins.polyplus.json
 +++ b/src/main/resources/mixins.polyplus.json
-@@ -189,6 +189,30 @@
+@@ -189,6 +189,44 @@
      //"client.MixinSoundsScreen",
      "client.MixinScreenWatermark",
      //? if > 1.8.9
@@ -19221,6 +21423,20 @@ index 1f684ee..0562a95 100644
 +    "client.MixinMirrorConnection",
 +    //? if > 1.8.9
 +    "client.MixinFriendProxyConnection",
++    //? if > 1.8.9
++    "client.healthindicators.MixinHealthDamageEvent",
++    //? if > 1.8.9
++    "client.healthindicators.MixinHealthEntityName",
++    //? if > 1.8.9
++    "client.healthindicators.MixinHealthHideScore",
++    //? if > 1.8.9
++    "client.healthindicators.MixinHealthOwnHearts",
++    //? if > 1.8.9
++    "client.healthindicators.MixinHealthPlayerName",
++    //? if > 1.8.9
++    "client.healthindicators.MixinHealthRenderState",
++    //? if > 1.8.9
++    "client.healthindicators.MixinHealthRenderer",
 +    //? if > 1.8.9
 +    "client.MixinMirrorGameRenderer",
 +    //? if > 1.8.9
@@ -19237,7 +21453,7 @@ index 1f684ee..0562a95 100644
      "client.MixinWatermarkMouse",
      "client.MixinServerSelectionList",
      //? if = 1.8.9
-@@ -385,6 +409,7 @@
+@@ -385,6 +423,7 @@
      "compat.spatialgui.MixinSpatialGUIClient",
      //? if > 1.8.9
      "compat.fabric.MixinClientPlayNetworkAddon",
