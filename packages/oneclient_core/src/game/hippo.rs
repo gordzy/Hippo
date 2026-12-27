@@ -24,6 +24,9 @@ const HIPPO_MOD: &str = "hippo-mod.jar";
 const HIPPO_ONECONFIG: &str = "hippo-oneconfig.jar";
 const E4MC: &str = "e4mc.jar";
 const WATERMEDIA: &str = "watermedia.jar";
+/// Off for now: WATERMeDIA crashed the game in 1.0.14 (it also needs its separate native-binaries
+/// mod, which we didn't ship). Without it, video backgrounds fall back to the frame-pack player.
+const SHIP_WATERMEDIA: bool = false;
 const MC_VERSION: &str = "1.21.11";
 /// A placeholder ships in the repository so packaging works without the real jar.
 const MIN_JAR_BYTES: u64 = 4096;
@@ -68,7 +71,8 @@ pub(crate) async fn prepare(
     let watermedia = shipped(WATERMEDIA);
     let plan = plan(mod_files, hippo_mod.is_some(), e4mc.is_some());
     // WATERMeDIA (video backgrounds) needs Fabric API, and must not double up with a copy the player added
-    let install_watermedia = watermedia.is_some()
+    let install_watermedia = SHIP_WATERMEDIA
+        && watermedia.is_some()
         && mod_files.iter().any(|name| is_fabric_api(name))
         && !mod_files.iter().any(|name| is_watermedia(name));
     let mut oneconfig_plan = plan_oneconfig(mod_files, hippo_oneconfig.is_some());
