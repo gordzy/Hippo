@@ -290,10 +290,15 @@ impl Component for HippoMods {
                     .font_weight(FontWeight::SEMI_BOLD)
                     .color(colors::fg_primary()),
             );
-            let mut grid = rect().vertical().spacing(12.);
-            let mut row = rect().horizontal().spacing(12.);
+            // One wrapping row: Freya works out how many cards fit and how tall each line is,
+            // so sections never overlap at any window width
+            let mut grid = rect()
+                .horizontal()
+                .width(Size::fill())
+                .content(Content::Wrap { wrap_spacing: Some(12.) })
+                .spacing(12.);
             let mut options_here: Option<String> = None;
-            for (n, f) in shown.iter().enumerate() {
+            for f in shown.iter() {
                 let key = f.key;
                 let on = values.read().get(key).copied().unwrap_or(f.default);
                 let config_id = key.split('.').next().unwrap_or_default().to_string();
@@ -301,7 +306,7 @@ impl Component for HippoMods {
                     options_here = Some(config_id.clone());
                 }
                 let mut values = values;
-                row = row.child(feature_card(
+                grid = grid.child(feature_card(
                     f,
                     on,
                     move || {
@@ -315,12 +320,7 @@ impl Component for HippoMods {
                         open_config.set(if now { None } else { Some(key.to_string()) });
                     },
                 ));
-                if n % 5 == 4 {
-                    grid = grid.child(row);
-                    row = rect().horizontal().spacing(12.);
-                }
             }
-            grid = grid.child(row);
             body = body.child(grid);
             // A card's OPTIONS opens its settings right under its section
             if let Some(id) = options_here
@@ -385,15 +385,16 @@ fn feature_card(f: &Feature, on: bool, mut toggle: impl FnMut() + 'static, mut o
     let bar = |text: &str| label().text(text.to_string()).font_size(text_size(12.)).font_weight(FontWeight::BOLD).color(Color::WHITE);
     rect()
         .vertical()
-        .width(Size::px(170.))
-        .height(Size::px(190.))
+        // Fixed body height and no card height: the card is exactly body + both bars tall, so the
+        // grid reserves the right space (a flex body without a flex parent filled the whole card)
+        .width(Size::px(150.))
         .background(colors::ghost_overlay())
         .border(border_all_color(1., colors::component_border()))
         .child(
             rect()
                 .vertical()
                 .width(Size::fill())
-                .height(Size::flex(1.))
+                .height(Size::px(118.))
                 .padding(Gaps::new_all(10.))
                 .spacing(10.)
                 .main_align(Alignment::Center)
@@ -402,6 +403,7 @@ fn feature_card(f: &Feature, on: bool, mut toggle: impl FnMut() + 'static, mut o
                 .child(
                     label()
                         .text(f.title)
+                        .width(Size::fill())
                         .font_size(text_size(13.))
                         .font_weight(FontWeight::SEMI_BOLD)
                         .color(colors::fg_primary())
