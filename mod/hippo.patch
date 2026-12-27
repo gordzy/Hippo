@@ -2073,12 +2073,13 @@ index 0000000..a8903ab
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapeFile.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapeFile.kt
 new file mode 100644
-index 0000000..3a56d36
+index 0000000..67549fa
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapeFile.kt
-@@ -0,0 +1,236 @@
+@@ -0,0 +1,287 @@
 +package org.polyfrost.polyplus.client
 +
++import java.io.RandomAccessFile
 +import org.jcodec.api.FrameGrab
 +import org.jcodec.common.io.NIOUtils
 +import org.jcodec.scale.AWTUtil
@@ -2126,7 +2127,57 @@ index 0000000..3a56d36
 +    /** A crop in source pixels */
 +    data class Crop(val x: Int, val y: Int, val w: Int, val h: Int)
 +
-+    class Decoded(val template: Boolean, val width: Int, val height: Int, val frameMs: Long, val frames: List<ByteArray>)
++    /** A cape's frames, however they're kept */
++    interface Frames {
++        val template: Boolean
++        val width: Int
++        val height: Int
++        val frameMs: Long
++        val count: Int
++        fun frame(index: Int): ByteArray
++    }
++
++    class Decoded(
++        override val template: Boolean, override val width: Int, override val height: Int, override val frameMs: Long, val frames: List<ByteArray>,
++    ) : Frames {
++        override val count get() = frames.size
++        override fun frame(index: Int): ByteArray = frames[index]
++    }
++
++    /** A cape file on disk: only where each frame is, so a playing cape reads one frame at a time */
++    class OnDisk(
++        private val file: File, override val template: Boolean, override val width: Int, override val height: Int,
++        override val frameMs: Long, private val offsets: LongArray, private val sizes: IntArray,
++    ) : Frames {
++        override val count get() = offsets.size
++        override fun frame(index: Int): ByteArray = RandomAccessFile(file, "r").use { raf ->
++            raf.seek(offsets[index])
++            ByteArray(sizes[index]).also { raf.readFully(it) }
++        }
++    }
++
++    /** Reads just the layout of a cape file on disk */
++    fun index(file: File): OnDisk = RandomAccessFile(file, "r").use { raf ->
++        val magic = ByteArray(4).also { raf.readFully(it) }
++        if (String(magic) != "HCAP") error("not a Hippo cape file")
++        raf.readByte()
++        val template = raf.readByte().toInt() == 1
++        val w = raf.readInt()
++        val h = raf.readInt()
++        val frameMs = raf.readInt().toLong().coerceIn(20L, 5_000L)
++        val count = raf.readInt()
++        if (w !in 10..4096 || h !in 10..4096 || count !in 1..5000) error("cape file looks damaged")
++        val offsets = LongArray(count)
++        val sizes = IntArray(count)
++        for (i in 0 until count) {
++            val size = raf.readInt()
++            if (size !in 1..MAX_BYTES || raf.filePointer + size > raf.length()) error("cape file looks damaged")
++            offsets[i] = raf.filePointer
++            sizes[i] = size
++            raf.seek(raf.filePointer + size)
++        }
++        OnDisk(file, template, w, h, frameMs, offsets, sizes)
++    }
 +
 +    // ---- Reading what the player picked ----
 +
@@ -2315,10 +2366,10 @@ index 0000000..3a56d36
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
 new file mode 100644
-index 0000000..061ae17
+index 0000000..ec01950
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/HippoCapes.kt
-@@ -0,0 +1,426 @@
+@@ -0,0 +1,452 @@
 +package org.polyfrost.polyplus.client
 +
 +import androidx.compose.runtime.getValue
@@ -2370,7 +2421,8 @@ index 0000000..061ae17
 +    @Volatile
 +    private var infos: Map<UUID, Info> = emptyMap()
 +    private val loaded = ConcurrentHashMap<UUID, Loaded>()
-+    private val files = ConcurrentHashMap<UUID, Pair<Long, HippoCapeFile.Decoded>>()
++    /** Each player's cape: where its frames are on disk (read as it plays), not the frames themselves */
++    private val files = ConcurrentHashMap<UUID, Pair<Long, HippoCapeFile.Frames>>()
 +    private val loading = ConcurrentHashMap.newKeySet<UUID>()
 +    private val failed = ConcurrentHashMap<UUID, Long>()
 +
@@ -2445,6 +2497,8 @@ index 0000000..061ae17
 +            } else if (now - held.seen > 30_000L) {
 +                loaded.remove(id)
 +                held.cape.release()
++                // Frames kept in memory (cache unwritable) go too; they come back from the server when needed
++                if (files[id]?.second is HippoCapeFile.Decoded) files.remove(id)
 +                dropped = true
 +            }
 +        }
@@ -2458,19 +2512,20 @@ index 0000000..061ae17
 +        Thread({
 +            try {
 +                val cached = File(cacheDir, "${id}_${info.version}.hcap")
-+                val bytes = if (cached.isFile) {
-+                    cached.readBytes()
++                val frames = if (cached.isFile) {
++                    HippoCapeFile.index(cached)
 +                } else {
 +                    val request = HttpRequest.newBuilder(URI.create("${HippoPresence.SERVER_URL}/cape/$id.hcap?v=${info.version}"))
 +                        .timeout(Duration.ofSeconds(60)).GET().build()
 +                    val response = http.send(request, HttpResponse.BodyHandlers.ofByteArray())
 +                    if (response.statusCode() != 200) error("cape download returned ${response.statusCode()}")
-+                    response.body().also { body ->
-+                        cacheDir.listFiles { f -> f.name.startsWith("${id}_") }?.forEach { it.delete() }
-+                        runCatching { Files.write(cached.toPath(), body) }
-+                    }
++                    val body = response.body()
++                    cacheDir.listFiles { f -> f.name.startsWith("${id}_") }?.forEach { it.delete() }
++                    val written = runCatching { Files.write(cached.toPath(), body) }.isSuccess
++                    // Played from disk; only if the cache can't be written is it kept in memory
++                    if (written) runCatching { HippoCapeFile.index(cached) }.getOrNull() ?: HippoCapeFile.read(body) else HippoCapeFile.read(body)
 +                }
-+                files[id] = info.version to HippoCapeFile.read(bytes)
++                files[id] = info.version to frames
 +                failed.remove(id)
 +                Minecraft.getInstance().execute { CapeResolver.invalidate() }
 +            } catch (e: Throwable) {
@@ -2587,6 +2642,29 @@ index 0000000..061ae17
 +        refreshSaved()
 +    }
 +
++    /** Frees the picker's previews; they're made again next time it opens */
++    fun closePicker() {
++        pickerOpen = false
++        saved.forEach { it.still = null }
++        saved.clear()
++    }
++
++    private const val THUMB_WIDTH = 160
++
++    /** The first frame at preview size, not the cape's full size */
++    private fun thumbnail(png: ByteArray): androidx.compose.ui.graphics.ImageBitmap? {
++        val full = javax.imageio.ImageIO.read(png.inputStream()) ?: return null
++        val w = minOf(THUMB_WIDTH, full.width)
++        val h = maxOf(1, full.height * w / maxOf(1, full.width))
++        val small = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)
++        small.createGraphics().apply {
++            setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
++            drawImage(full, 0, 0, w, h, null)
++            dispose()
++        }
++        return org.polyfrost.compose.render.PolyBitmap.fromAwt(small).asComposeImageBitmap()
++    }
++
 +    fun refreshSaved() {
 +        val id = Minecraft.getInstance().user.profileId ?: return
 +        savedStatus = "Loading your capes..."
@@ -2619,9 +2697,8 @@ index 0000000..061ae17
 +                if (response.statusCode() != 200) return
 +                response.body().also { runCatching { Files.write(file.toPath(), it) } }
 +            }
-+            val decoded = HippoCapeFile.read(bytes)
-+            val image = org.polyfrost.compose.render.PolyBitmap.decode(decoded.frames.first())?.asComposeImageBitmap()
-+            Minecraft.getInstance().execute { item.still = image }
++            val image = thumbnail(HippoCapeFile.read(bytes).frame(0))
++            Minecraft.getInstance().execute { if (pickerOpen) item.still = image }
 +        }
 +    }
 +
@@ -5478,10 +5555,10 @@ index f4a9806..439dada 100644
      //? if = 1.8.9 {
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/StreamingCape.kt b/src/main/kotlin/org/polyfrost/polyplus/client/StreamingCape.kt
 new file mode 100644
-index 0000000..93dbc20
+index 0000000..c06c222
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/StreamingCape.kt
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,149 @@
 +package org.polyfrost.polyplus.client
 +
 +import com.mojang.blaze3d.platform.NativeImage
@@ -5497,9 +5574,10 @@ index 0000000..93dbc20
 +
 +/**
 + * A Hippo cape that plays like a video: only the frame on screen is unpacked, on a background
-+ * thread, so even a long, sharp animation costs about one texture of memory.
++ * thread and read from the disk cache as it plays, so even a long, sharp animation costs about one
++ * texture of memory.
 + */
-+class StreamingCape(private val name: String, private val file: HippoCapeFile.Decoded) {
++class StreamingCape(private val name: String, private val file: HippoCapeFile.Frames) {
 +    private companion object {
 +        val LOGGER = LogManager.getLogger("Hippo Client/Capes")
 +        val decoder = Executors.newSingleThreadExecutor { Thread(it, "Hippo Client cape frames").apply { isDaemon = true } }
@@ -5536,7 +5614,7 @@ index 0000000..93dbc20
 +    /** Moves to the frame for the current time. Called every frame for players in view (see HippoCapes.onFrame) */
 +    fun advance() {
 +        if (location == null) return
-+        val count = file.frames.size
++        val count = file.count
 +        if (count > 1) {
 +            val wanted = ((System.nanoTime() / 1_000_000L / file.frameMs) % count).toInt()
 +            if (wanted != shown) {
@@ -5585,7 +5663,7 @@ index 0000000..93dbc20
 +    }
 +
 +    private fun decodeNow(index: Int): Frame? = runCatching {
-+        val picture = ImageIO.read(ByteArrayInputStream(file.frames[index])) ?: return null
++        val picture = ImageIO.read(ByteArrayInputStream(file.frame(index))) ?: return null
 +        val argb = picture.getRGB(0, 0, picture.width, picture.height, null, 0, picture.width)
 +        Frame(index, argb, picture.width, picture.height)
 +    }.getOrNull()
@@ -5632,10 +5710,10 @@ index 0000000..93dbc20
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
 new file mode 100644
-index 0000000..1d4c8cb
+index 0000000..20cfd6f
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoBackgrounds.kt
-@@ -0,0 +1,381 @@
+@@ -0,0 +1,416 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -5847,6 +5925,7 @@ index 0000000..1d4c8cb
 +                if (selected == "mine:$id") select(DEFAULT)
 +            } finally {
 +                converting.remove(id)
++                if (live?.first == id) live = null
 +                Snapshot.withMutableSnapshot {
 +                    conversion.remove(id)
 +                    ready++
@@ -5959,8 +6038,42 @@ index 0000000..1d4c8cb
 +        }
 +    }.getOrNull()?.also { stills[builtinId] = it }
 +
-+    /** The first frame of one of the player's own backgrounds, for the picker */
++    /** The first frame of one of the player's own backgrounds, picker sized (it's only ever a card) */
 +    fun mineStill(item: Mine): ImageBitmap? = stills["mine:${item.id}"] ?: runCatching {
++        firstFrame(item)?.let { PolyBitmap.fromAwt(small(it)).asComposeImageBitmap() }
++    }.getOrNull()?.also { stills["mine:${item.id}"] = it }
++
++    /** Full size first frame, shown as the background while an import is still being converted; only one is kept */
++    @Volatile private var live: Pair<String, ImageBitmap>? = null
++
++    fun backgroundStill(item: Mine): ImageBitmap? {
++        live?.takeIf { it.first == item.id }?.let { return it.second }
++        val image = runCatching { firstFrame(item)?.let { PolyBitmap.fromAwt(it).asComposeImageBitmap() } }.getOrNull() ?: return null
++        live = item.id to image
++        return image
++    }
++
++    /** Lets the picker's previews go when it closes; the background on screen is separate and stays */
++    fun clearPreviews() {
++        stills.clear()
++        HippoGallery.clearThumbs()
++    }
++
++    private const val PREVIEW_WIDTH = 320
++
++    private fun small(image: java.awt.image.BufferedImage): java.awt.image.BufferedImage {
++        if (image.width <= PREVIEW_WIDTH) return image
++        val h = maxOf(1, image.height * PREVIEW_WIDTH / image.width)
++        val out = java.awt.image.BufferedImage(PREVIEW_WIDTH, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)
++        out.createGraphics().apply {
++            setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
++            drawImage(image, 0, 0, PREVIEW_WIDTH, h, null)
++            dispose()
++        }
++        return out
++    }
++
++    private fun firstFrame(item: Mine): java.awt.image.BufferedImage? {
 +        val awt = when {
 +            item.file.name.endsWith(".hbg") -> {
 +                val header = HippoFramePack.open(item.file)
@@ -5970,8 +6083,8 @@ index 0000000..1d4c8cb
 +            // A picture or GIF still waiting to be converted: its first frame
 +            else -> ImageIO.read(item.file)
 +        }
-+        awt?.let { PolyBitmap.fromAwt(it).asComposeImageBitmap() }
-+    }.getOrNull()?.also { stills["mine:${item.id}"] = it }
++        return awt
++    }
 +
 +    // ---- Adding your own ----
 +
@@ -6494,10 +6607,10 @@ index 0000000..ab04ab0
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt
 new file mode 100644
-index 0000000..9d3d108
+index 0000000..78028bc
 --- /dev/null
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/backgrounds/HippoGallery.kt
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,264 @@
 +package org.polyfrost.polyplus.client.backgrounds
 +
 +import androidx.compose.runtime.getValue
@@ -6616,6 +6729,12 @@ index 0000000..9d3d108
 +            parts.drop(4).joinToString("\t").trim().ifEmpty { id },
 +        )
 +    }.toList()
++
++    /** Frees the thumbnails when the picker closes; they're fetched again next time */
++    fun clearThumbs() {
++        thumbs.clear()
++        fetchingThumbs.clear()
++    }
 +
 +    fun thumb(id: String): ImageBitmap? {
 +        thumbs[id]?.let { return it }
@@ -9213,7 +9332,7 @@ index e940642..5d22f7d 100644
 +    }
 +}
 diff --git a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
-index e30762d..0b25f08 100644
+index e30762d..0fcc2aa 100644
 --- a/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 +++ b/src/main/kotlin/org/polyfrost/polyplus/client/gui/PolyPlusMainMenuScreen.kt
 @@ -1,7 +1,14 @@
@@ -9347,7 +9466,7 @@ index e30762d..0b25f08 100644
                      WindowControls(
                          Modifier.align(Alignment.TopEnd).padding(horizontal = edgeX(16f), vertical = edgeY(16f)),
                          actions,
-@@ -430,9 +461,12 @@ private fun MainMenu(
+@@ -430,9 +461,15 @@ private fun MainMenu(
                          )
                      }
                      if (!PolyPlusMainMenuConfig.hideMainMenuFooter) Footer(Modifier.fillMaxSize(), screen, edgeX, edgeY)
@@ -9356,12 +9475,15 @@ index e30762d..0b25f08 100644
                  }
              }
 -            if (accountsOpen) AccountsDialog { accountsOpen = false }
-+            if (themesOpen) ThemesDialog { themesOpen = false }
-+            if (org.polyfrost.polyplus.client.HippoCapes.pickerOpen) CapesDialog { org.polyfrost.polyplus.client.HippoCapes.pickerOpen = false }
++            if (themesOpen) ThemesDialog {
++                themesOpen = false
++                HippoBackgrounds.clearPreviews()
++            }
++            if (org.polyfrost.polyplus.client.HippoCapes.pickerOpen) CapesDialog { org.polyfrost.polyplus.client.HippoCapes.closePicker() }
          }
      }
  }
-@@ -462,36 +496,50 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
+@@ -462,36 +499,50 @@ private fun Icon(path: String, color: Color, modifier: Modifier) =
  
  @Composable
  private fun CenterColumn(modifier: Modifier, actions: MenuActions) {
@@ -9408,14 +9530,14 @@ index e30762d..0b25f08 100644
 +            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 +                PillButton("Singleplayer", "", Modifier.weight(1f), actions.singleplayer)
 +                PillButton("Multiplayer", "", Modifier.weight(1f), actions.multiplayer)
-+            }
-+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-+                PillButton("Options", "", Modifier.weight(1f), actions.settings)
-+                PillButton("Mods", "", Modifier.weight(1f), actions.mods)
              }
 -            Row(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
 -                PillButton("Settings", ASSETS + "settings-02.svg", Modifier.weight(1f), actions.settings)
 -                PillButton("Mods", "settings", Modifier.weight(1f), actions.mods)
++            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                PillButton("Options", "", Modifier.weight(1f), actions.settings)
++                PillButton("Mods", "", Modifier.weight(1f), actions.mods)
++            }
 +            actions.realms?.let { realms ->
 +                PillButton("Realms", "", Modifier.fillMaxWidth(), realms)
              }
@@ -9434,7 +9556,7 @@ index e30762d..0b25f08 100644
  @Composable
  private fun LeftColumn(
      modifier: Modifier,
-@@ -570,25 +618,16 @@ private fun serverStatusText(server: ServerData): String {
+@@ -570,25 +621,16 @@ private fun serverStatusText(server: ServerData): String {
  }
  
  @Composable
@@ -9465,7 +9587,7 @@ index e30762d..0b25f08 100644
      }
  }
  
-@@ -613,14 +652,8 @@ private fun ModIntegrationBar(
+@@ -613,14 +655,8 @@ private fun ModIntegrationBar(
  
  @Composable
  private fun WindowControls(modifier: Modifier, actions: MenuActions) {
@@ -9481,7 +9603,7 @@ index e30762d..0b25f08 100644
          MenuIconButton(ASSETS + "x-close.svg", "Quit game", danger = true, onClick = actions.quit)
      }
  }
-@@ -716,13 +749,12 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
+@@ -716,13 +752,12 @@ private fun Footer(modifier: Modifier, screen: Screen, edgeX: (Float) -> Dp, edg
              verticalAlignment = Alignment.CenterVertically,
              horizontalArrangement = Arrangement.spacedBy(8.dp),
          ) {
@@ -9497,7 +9619,7 @@ index e30762d..0b25f08 100644
              modifier = Modifier
                  .align(Alignment.BottomEnd)
                  .padding(end = edgeX(24f), bottom = edgeY(18f)),
-@@ -754,21 +786,7 @@ private fun EdgePinnedPill(
+@@ -754,21 +789,7 @@ private fun EdgePinnedPill(
      leading: @Composable () -> Unit,
      trailing: @Composable () -> Unit,
  ) {
@@ -9520,7 +9642,7 @@ index e30762d..0b25f08 100644
  }
  
  @Composable
-@@ -805,7 +823,7 @@ private fun ServerRow(
+@@ -805,7 +826,7 @@ private fun ServerRow(
  }
  
  @Composable
@@ -9529,7 +9651,7 @@ index e30762d..0b25f08 100644
      AccountSwitch.revision
      val name = playerName()
      val localId = runCatching { Minecraft.getInstance().user.profileId }.getOrNull()
-@@ -813,11 +831,14 @@ private fun AccountPill(onClick: () -> Unit) {
+@@ -813,11 +834,14 @@ private fun AccountPill(onClick: () -> Unit) {
      val hover = rememberHoverState()
      val ink = ButtonDefaults.contentColor(ControlStyle.Secondary)
      val chevronTint by animateColorAsState(if (hover.hovered) ink else MenuMutedIcon, menuFade())
@@ -9545,7 +9667,7 @@ index e30762d..0b25f08 100644
          leading = {
              if (localId != null) {
                  PlayerHead(playerId = localId, size = 28.dp, shape = headShape, contentDescription = null)
-@@ -825,15 +846,10 @@ private fun AccountPill(onClick: () -> Unit) {
+@@ -825,15 +849,10 @@ private fun AccountPill(onClick: () -> Unit) {
                  RasterImage(ASSETS + "avatar.png", Modifier.size(28.dp).clip(headShape), contentScale = ContentScale.Crop)
              }
          },
@@ -9562,7 +9684,7 @@ index e30762d..0b25f08 100644
  
  @Composable
  private fun MenuIconButton(
-@@ -845,24 +861,33 @@ private fun MenuIconButton(
+@@ -845,24 +864,33 @@ private fun MenuIconButton(
      tooltipPlacement: TooltipPlacement = TooltipPlacement.BelowEnd,
      onClick: () -> Unit = {},
  ) {
@@ -9612,7 +9734,7 @@ index e30762d..0b25f08 100644
      }
  }
  
-@@ -895,3 +920,294 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
+@@ -895,3 +923,294 @@ private fun rememberFavicon(icon: String?): ImageBitmap? = remember(icon) {
      else runCatching { PolyBitmap.decode(Base64.getDecoder().decode(icon))!!.asComposeImageBitmap() }.getOrNull()
  }
  *///?}
@@ -9633,7 +9755,7 @@ index e30762d..0b25f08 100644
 +    // Until the first frame is up (or while an import is still being converted), a still
 +    val still = when {
 +        id.startsWith("builtin:") -> HippoBackgrounds.still(id.removePrefix("builtin:"))
-+        id.startsWith("mine:") -> HippoBackgrounds.mine.firstOrNull { it.id == id.removePrefix("mine:") }?.let { HippoBackgrounds.mineStill(it) }
++        id.startsWith("mine:") -> HippoBackgrounds.mine.firstOrNull { it.id == id.removePrefix("mine:") }?.let { HippoBackgrounds.backgroundStill(it) }
 +        else -> null
 +    }
 +    if (still != null) {
